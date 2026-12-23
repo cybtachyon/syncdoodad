@@ -7,5 +7,6 @@
 export const VERSION = "0.1.0";
 
 export * from "./core/index.js";
+export * from "./engine/index.js";
 export * from "./lua/index.js";
 export * from "./syncthing/index.js";
