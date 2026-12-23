@@ -1,0 +1,22 @@
+[package]
+name = "syncdoodad-native"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "Host-side Rust ext/ modules for Sync Doodad: nshm:saves (path-jailed I/O), nshm:lua (SavedVariables surgeon), nshm:machine (host fingerprint). Std-only, offline-safe."
+# Sync Doodad's ext/ crate ships with the host app build, not inside a
+# .nshpkg. Keep Cargo.lock committed for reproducible builds.
+
+[features]
+default = []
+# Reserved for the unverified `#[native_module("syncdoodad/native")]`
+# binding (see src/nsh_binding.rs). Default OFF: the crate must build
+# and test standalone without any nsh dependency. Do not enable this
+# until the binding is verified against a real `nsh` CLI.
+nsh = []
+
+[dependencies]
+# Std-only by design: no crates, no network, no build scripts.
+
+[lints.rust]
+unsafe_code = "forbid"

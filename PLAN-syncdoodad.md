@@ -88,7 +88,7 @@ stubbed as if finished.
 ### Phase 1 — Sync engine
 
 - [x] [TASK-004-lua-surgeon](./docs/PLAN-syncdoodad-TASK-004-lua-surgeon.md)
-- [ ] [TASK-005-rust-ext](./docs/PLAN-syncdoodad-TASK-005-rust-ext.md)
+- [x] [TASK-005-rust-ext](./docs/PLAN-syncdoodad-TASK-005-rust-ext.md)
 - [ ] [TASK-006-syncthing-sidecar](./docs/PLAN-syncdoodad-TASK-006-syncthing-sidecar.md)
 - [ ] [TASK-007-watchdog-supervisor](./docs/PLAN-syncdoodad-TASK-007-watchdog-supervisor.md)
 - [ ] [TASK-008-refactor-review](./docs/PLAN-syncdoodad-TASK-008-refactor-review.md)
