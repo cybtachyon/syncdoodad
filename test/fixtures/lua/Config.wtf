@@ -1,0 +1,17 @@
+SET accountName "Player One"
+SET locale "enUS"
+SET realmName "Firemaw"
+
+SET gxResolution "1920x1080"
+SET gxWindowedMode "false"
+SET gxMaximizeWindow "true"
+SET gxFullscreen "false"
+SET gxRefreshRate "00000000"
+SET gxApi "OPENGL"
+
+SET uiScale 1.0
+SET videoQuality 10
+SET farclip 4000
+SET accountHeight 1080
+SET Sound_OutputDriver "Default Output Device"
+SET camDistanceMax 500
