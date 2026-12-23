@@ -17,5 +17,14 @@
     "noEmit": true
   },
   "include": ["src", "scripts", "plugins", "test"],
-  "exclude": ["node_modules", "dist", "release", ".nsh", "target"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "release",
+    ".nsh",
+    "target",
+    "plugins/wow/settings.tsx",
+    "plugins/wow/settings-entry.tsx",
+    "plugins/wow/settings.test.tsx"
+  ]
 }

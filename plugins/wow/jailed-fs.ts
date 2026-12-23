@@ -91,7 +91,10 @@ export class WowJail {
   }
 
   /** Read a file's bytes inside `root`. Throws ENOENT when absent. */
-  async readFile(root: WowRootName, relative: string): Promise<Buffer> {
+  // Return type inferred from `readFile`: an explicit `Promise<Buffer>`
+  // annotation disagrees with the `Buffer` generic in newer
+  // `@types/node` under TS 7 (used by `nsh check`).
+  async readFile(root: WowRootName, relative: string) {
     return readFile(await this.resolve(root, relative));
   }
 

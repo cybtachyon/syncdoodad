@@ -1,0 +1,30 @@
+{
+  "name": "Sync Doodad",
+  "id": "com.cybtachyon.syncdoodad",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "app/App.tsx",
+  "appearance": "system",
+  "singleInstance": true,
+  "window": {
+    "title": "Sync Doodad",
+    "defaultSize": {
+      "width": 720,
+      "height": 560
+    }
+  },
+  "application": {
+    "quitMode": "explicit"
+  },
+  "capabilities": {
+    "application": true,
+    "homeDir": true,
+    "windows": {
+      "kinds": ["normal", "panel"],
+      "max": 2
+    },
+    "network": {
+      "hosts": ["127.0.0.1", "localhost"]
+    }
+  }
+}

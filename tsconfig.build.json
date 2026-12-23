@@ -6,5 +6,16 @@
     "rootDir": "."
   },
   "include": ["src", "plugins"],
-  "exclude": ["node_modules", "dist", "release", ".nsh", "target", "test", "scripts"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "release",
+    ".nsh",
+    "target",
+    "test",
+    "scripts",
+    "plugins/wow/settings.tsx",
+    "plugins/wow/settings-entry.tsx",
+    "plugins/wow/settings.test.tsx"
+  ]
 }

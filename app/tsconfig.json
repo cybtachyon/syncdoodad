@@ -1,0 +1,17 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../plugins/wow/settings.ts",
+    "../plugins/wow/settings.tsx",
+    "../plugins/wow/settings-entry.tsx",
+    "../plugins/wow/settings.test.tsx",
+    "../plugins/wow/manifest.ts",
+    "../plugins/wow/classify.ts"
+  ]
+}
