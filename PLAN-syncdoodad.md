@@ -95,7 +95,7 @@ stubbed as if finished.
 
 ### Phase 2 — WoW plugin
 
-- [ ] [TASK-009-wow-plugin](./docs/PLAN-syncdoodad-TASK-009-wow-plugin.md)
+- [x] [TASK-009-wow-plugin](./docs/PLAN-syncdoodad-TASK-009-wow-plugin.md)
 - [ ] [TASK-010-nsh-host-settings](./docs/PLAN-syncdoodad-TASK-010-nsh-host-settings.md)
 - [ ] [TASK-011-cli-worker](./docs/PLAN-syncdoodad-TASK-011-cli-worker.md)
 
