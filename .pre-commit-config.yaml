@@ -1,0 +1,58 @@
+# prek / pre-commit hook configuration for Sync Doodad.
+#
+# prek is a drop-in replacement for pre-commit with the same config format.
+# Install the runner once (mise.toml pins prek 0.6.2; uv is the fallback):
+#
+#   mise install          # provides prek via the mise registry (aqua:j178/prek)
+#   # or: uv tool install prek==0.6.2
+#   prek install          # install the git hooks
+#
+# The local hooks below assume `pnpm install` has run (they invoke
+# node_modules/.bin/* directly). They are idempotent and need no network:
+# the Rust checks run against the std-only ext/ crate with CARGO_NET_OFFLINE.
+# Verify everything with: prek run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      # pnpm-lock.yaml is multi-document YAML (pnpm writes a `---`
+      # separator before lockfileVersion); check-yaml only accepts one
+      # document, so exclude the lockfile (it is still YAML-validated
+      # by pnpm itself on install).
+      - id: check-yaml
+        exclude: ^pnpm-lock\.yaml$
+      - id: check-toml
+      - id: check-json
+      # Hook id is singular in pre-commit-hooks v5 (tool name is plural).
+      - id: mixed-line-ending
+
+  - repo: local
+    hooks:
+      # Auto-fix staged TypeScript; re-run the commit after fixes.
+      - id: eslint-fix
+        name: eslint --fix (staged *.ts/*.tsx)
+        entry: node_modules/.bin/eslint --fix
+        language: system
+        types: [file]
+        files: \.(ts|tsx)$
+      # Type-check the whole project whenever any TS file is touched.
+      # pass_filenames: false -- tsc must use tsconfig.json, not the
+      # staged file list (passing files would override the include set).
+      - id: tsc-noemit
+        name: tsc --noEmit (when *.ts/*.tsx is touched)
+        entry: node_modules/.bin/tsc --noEmit
+        language: system
+        pass_filenames: false
+        files: \.(ts|tsx)$
+      # Rust formatting/lint, only when ext/** is staged. The helper
+      # scripts/prek-cargo.ts guards on cargo being present (warns and
+      # exits 0 locally, fails under CI / PREK_CARGO_REQUIRED=1) and is
+      # a no-op until the ext/ crate exists (TASK-005).
+      - id: cargo-fmt-clippy
+        name: cargo fmt --check + cargo clippy -- -D warnings (ext/**)
+        entry: node_modules/.bin/tsx scripts/prek-cargo.ts
+        language: system
+        pass_filenames: false
+        files: ^ext/

@@ -3,6 +3,7 @@ node = "26.15.1"
 nsh = "0.10.1"
 pnpm = "12.30.1"
 rust = "stable"
-# prek is intentionally not pinned here: the prek CLI is not installed in
-# this environment, so no version could be verified against `prek --version`.
-# Install with: uv tool install prek==0.6.2  (see AGENTS.md).
+prek = "0.6.2"
+# prek 0.6.2 verified with `prek --version` after `uv tool install
+# prek==0.6.2`; mise resolves it via the registry (aqua:j178/prek).
+# uv/pipx remain the fallback install paths (see AGENTS.md).

@@ -1,12 +1,247 @@
-@todo: Add immediately non-obvious context about the app here.
+# AGENTS.md — Sync Doodad
 
-## Dev Notes
+Non-obvious project knowledge for agents and contributors. The design
+source of truth is `docs/architecture.md`; the task-by-task source of
+truth is `PLAN-syncdoodad.md` plus one file per task in `docs/`
+(`PLAN-syncdoodad-TASK-*.md`). Do not claim a subsystem is implemented
+until its task file's Definition of Done is met and committed. As of
+TASK-002, only the TASK-001 scaffold exists (`src/index.ts` exporting
+`VERSION`, one smoke test); everything below describes the planned
+architecture that later tasks must honour.
 
-- `prek` (lint hook runner) is not pinned in `mise.toml` yet — the CLI was
-  not installed when the scaffold landed. Install with
-  `uv tool install prek==0.6.2` (latest on PyPI at that time) or
-  `pipx install prek==0.6.2`, then pin a verified version in `mise.toml`.
+## What Sync Doodad is
+
+A fast, native desktop app that syncs game save data — World of Warcraft
+first (including add-ons such as Auctionator) — between a user's devices
+through [Syncthing](https://github.com/syncthing/syncthing). It is a
+single-process Native Shell (nsh) tray app: the background sync/watch
+loops run on a supervisor independent of the UI window lifecycle, so
+closing the window must not kill syncing. It is MPL-2.0 licensed
+(`LICENSE`, `package.json` `"license": "MPL-2.0"`) to stay
+Syncthing-compatible. The first release is unsigned `v0.1.0`; Ed25519
+`.nshpkg` signing is deferred until a maintainer key exists.
+
+## Staging-only rule (never sync live game folders)
+
+Syncthing must only ever watch an internal staging directory,
+`<app_data>/staging/<plugin_id>/`. Live game directories (e.g. a
+flavor's `WTF/`) are never Syncthing folders. Plugins move data in and
+out of staging with `extract()` (game → staging, after game exit) and
+`inject()` (staging → game, only while the game is stopped). Syncing
+live folders directly would let incoming network updates mutate files
+mid-session and corrupt SavedVariables.
+
+## Class A / Class B WoW rules
+
+Add-ons are discovered from what is actually installed
+(`Interface/AddOns/*/*.toc`), never from a hard-coded list.
+
+- **Class A — latest-wins databases** (Auctionator, TradeSkillMaster /
+  TSM, plus `.toc` opt-in via `## X-SyncDoodad-Class: A`): WoW rewrites
+  these files in full on `/reload` or logout, so file-level sync can
+  clobber newer scan history with `.sync-conflict-*` artifacts. Stage a
+  sidecar `<file>.meta.json` with monotonic UTC `exportedAt` + `machineId`;
+  on inject, silently drop incoming files older than the local file and
+  delete `.sync-conflict-*` siblings after resolving.
+- **Class B — machine-specific UI/layout** (ElvUI, Bartender4, VuhDo,
+  `Config.wtf`): monitor coordinates, `gx*` resolution, `uiScale`, and
+  mover/anchor points break across machines. Declare `machineIgnorePaths`
+  per add-on (e.g. `ElvDB.profiles.*.movers`); on inject, merge with
+  `nshm:lua` `patchKeys` so local values win for ignored paths, keeping
+  local overrides in `appData/<plugin>/machine-overrides/<machineId>.json`
+  outside Syncthing. Everything else is plain file sync with latest-wins
+  on mtime + sidecar meta.
+
+## Dual runtime
+
+Plugin code is split into two execution contexts, and they must not be
+merged:
+
+1. **Headless sync worker** — background QuickJS isolate, survives UI
+   window close; runs `detect()`, `extract()`, `resolveConflict()`,
+   `inject()`. This is what `src/` / `plugins/` TypeScript targets today
+   (Node `node:test` + `tsx`).
+2. **Settings UI view** (`.nshpkg` mounted in `NshView`) — loaded on
+   demand for configuration only, granted only `nshm:config`
+   capabilities. Pure logic (no raw `fs`/`child_process` in TSX).
+
+## Rust `ext/` modules are host-only
+
+The capability-sandboxed Rust modules `nshm:saves` (path-jailed I/O),
+`nshm:lua` (streaming Lua SavedVariables table surgeon with
+`extractKeys`/`patchKeys`), and `nshm:machine` (read-only fingerprint:
+machineId hash, monitor count, primary resolution, UI scale) live in
+`ext/` and ship with the **host app build**. Per the NSH docs they
+**cannot be carried inside a `.nshpkg`**. The crate is std-only and
+offline-safe so it builds/tests standalone (`cargo test`); the NSH
+binding is feature-gated behind `nsh` (default off) and must not be
+faked as working until verified against a real `nsh` CLI. The TS Lua
+implementation (TASK-004) is the reference; Rust mirrors its contract
+against shared golden fixtures in `test/fixtures/lua/`.
+
+## Capability sandbox
+
+QuickJS plugins get **no raw `fs` or `child_process`** — only the
+declared `nshm:*` capabilities in their manifest. Community/local
+plugins require an explicit user consent prompt showing requested
+capabilities and target paths. `nshm:saves` takes logical roots
+(`wow_wtf`, `staging`, `app_data`) plus relative paths, canonicalizes,
+and rejects `..` traversal and symlink escapes. All writes are atomic:
+write to a temp file in the **same directory**, fsync, then rename.
+
+## Syncthing sidecar contract
+
+Spawned as an isolated child with
+`--no-browser --home=<app_data>/syncthing --gui-address=127.0.0.1:0`
+(ephemeral loopback port only; the host's `network` capability is
+loopback Syncthing REST). Parse `config.xml` **once at startup** to
+learn the ephemeral port + API key; runtime state comes from the
+`/rest/events` long-poll, not from re-reading `config.xml`. Orphan
+prevention is mandatory: Windows Job Object with
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, Linux/macOS new process group
+(`process_group(0)`) plus `PR_SET_PDEATHSIG(SIGKILL)` on Linux. A
+killed host must never leave a Go daemon holding file locks. Pause /
+unpause a folder with `PATCH /rest/config/folders/<id>`.
+
+## Debounce, mutex, snapshot rules
+
+- **3-second exit debounce:** on game exit, wait 3 s (`EXIT_DEBOUNCE_MS
+  = 3000`) for Battle.net/WoW to flush SavedVariables `.lua` /
+  `.lua.bak` renames before `extract()`; if the process reappears
+  inside the window, cancel. On game launch, pause the Syncthing folder
+  immediately.
+- **Per-plugin mutex:** incoming `FolderCompletion` / `ItemFinished`
+  events for a staging folder are handled under a per-plugin async
+  mutex (FIFO). One plugin's failure is reported via an `onError` hook
+  and never crashes the others.
+- **Rolling `.bak` snapshots:** before any `inject()` writes a game
+  file, snapshot it to `<file>.bak` (newest) plus `.bak.1` / `.bak.2`
+  (older), pruning to at most 3. No-op if the source is missing.
+- **Single-instance lock:** acquire an OS lock (named mutex on
+  Windows, `flock` on Linux/macOS) before UI or Syncthing init; exit
+  immediately if another instance is active.
+- The TS worker mirrors these rules with injectable clocks/process
+  sources so tests are deterministic; do not read wall-clock time or
+  real processes inside the engine modules.
+
+## Deferred scope — do not stub as finished
+
+Cloud sync links (Google Drive, OneDrive, ProtonDrive), Dark Souls
+I–III, other games, Heroic Games Launcher integration, release
+signing, and Syncthing bundling (`BUNDLE_SYNTCHING=1` only opts in;
+default ships worker + plugin and requires Syncthing on PATH) are all
+deferred. `README.md` claims for these are aspirational; TASK-014
+rewrites the docs to match what shipped. Leave a `TODO` / deferred
+marker rather than a fake implementation.
+
+## Toolchain & package manager
+
+- **pnpm only.** `pnpm-lock.yaml` is the one lockfile; keep
+  `pnpm-workspace.yaml` (`allowBuilds: esbuild: true`) — deleting it
+  breaks esbuild builds. If `npm install` accidentally generates a
+  `package-lock.json`, delete it. `packageManager: pnpm@12.30.1`,
+  Node `>=22` (mise pins node 26.15.1), TypeScript **5.9.3 pinned**
+  (typescript-eslint 8.77.0 cap — do not bump TS without checking
+  typescript-eslint compatibility).
+- `mise.toml` pins node, nsh 0.10.1, pnpm, rust `stable`, and
+  `prek = "0.6.2"` (mise registry, `aqua:j178/prek`).
+- Rust 1.100 is on PATH in a fresh shell; in a stale shell add
+  `"$env:USERPROFILE\.cargo\bin"` to `$env:Path` first.
+
+## prek lint hooks
+
+```powershell
+# Install prek (verified: `prek --version` → prek 0.6.2)
+uv tool install prek==0.6.2        # or: pipx install prek==0.6.2
+# Fallback if uv/pipx are unavailable: python -m pip install prek
+prek install                       # install the git hooks
+pnpm install                       # local hooks call node_modules/.bin/*
+prek run --all-files               # must exit 0 before committing
+```
+
+`.pre-commit-config.yaml` (prek-compatible, same format as pre-commit)
+runs: `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`,
+`check-toml`, `check-json`, `mixed-line-ending` (pre-commit-hooks
+`v5.0.0`), plus local hooks — `eslint --fix` on staged `*.ts`/`*.tsx`,
+`tsc --noEmit` whenever any TS file is touched, and
+`cargo fmt --check` + `cargo clippy -- -D warnings` when `ext/**` is
+staged (via `scripts/prek-cargo.ts`: warns and skips locally if cargo
+is absent, fails under `CI`/`PREK_CARGO_REQUIRED=1`; no-op until
+`ext/Cargo.toml` exists). Hooks are idempotent and need no network.
+If `eslint --fix` rewrites a file, stage the fix and re-run `prek`.
 
 ## Testing
 
-@todo: List out testing instructions that must be run to verify code.
+Every task's gates, before committing (main plan, "Verification
+guidelines"):
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm run check      # tsc --noEmit
+pnpm test           # node:test via tsx: tsx --test "test/**/*.test.ts"
+pnpm run lint       # eslint .
+prek run --all-files
+# Rust tasks only (once ext/ exists):
+cargo test          # std-only crate, offline-safe
+# NSH tasks only: `nsh test` — CI gate (see gotchas below)
+```
+
+Pipeline scripts are standalone TypeScript under `./scripts/`, run as:
+
+```powershell
+npm run tsx -- scripts/<name>.ts   # pnpm run tsx -- scripts/<name>.ts also works
+```
+
+There is no Python/Bash logic in the pipeline except trivial one-liners
+in the GitHub Actions workflow itself.
+
+Tests prove behaviour with **fixtures, never a real install**: WoW
+behaviour uses fixture WoW trees built in `tmpdir` by the tests;
+Syncthing behaviour uses an in-process stub HTTP server implementing
+the REST surface used; process/watchdog tests use fake process sources
+and fake clocks. NSH host tests (`nsh test`, headless QuickJS runner)
+run in CI where `native-shell/setup-nsh` installs the CLI.
+
+## CI / release flow (planned)
+
+`.github/workflows/ci.yml` (push/PR to `main`, windows/ubuntu/macos
+matrix): frozen-lockfile install, `check`, `test`, `cargo test`,
+`nsh test`, `lint`, `prek run --all-files` (prek installed via pip/uv).
+`.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
+verify job (`scripts/verify.ts --strict`) → per-OS build jobs
+(`scripts/generate.ts`, `compile.ts`, `build-release.ts`, artifacts
+uploaded) → publish job only (creates the GitHub Release from
+`SHA256SUMS`-verified artifacts). Pushing the `v0.1.0` tag is a
+TASK-015 decision — do not tag as part of ordinary tasks.
+
+## Gotchas
+
+- **No WoW install, no Syncthing, no `gh`, and the NSH CLI is NOT
+  installed on this dev machine** (the NSH 0.10.1 download 404'd;
+  retry with `v0.10.1`). Do not block on NSH: write `nsh test` tests
+  that are syntactically valid and let CI be the gate, and record the
+  status honestly in the commit message. Likewise never claim a real
+  WoW/Syncthing run happened.
+- **NSH 0.10.1 quirks:** verify every host API against the 0.10.1
+  docs before using it (e.g. window-close interception /
+  `Application.setQuitMode`, tray behaviour). If an API is absent,
+  document the gap instead of inventing it. On Linux/Wayland, do not
+  rely on GTK window-count lifetime — hold an explicit
+  `gio::ApplicationHoldGuard` while the tray icon is active.
+- **Windows line endings:** this checkout has `core.autocrlf=true`;
+  tracked text files are LF in git. The `mixed-line-endings` hook
+  normalizes mixed files — let it, and commit the result. Watch
+  PowerShell heredocs / `Set-Content` flipping endings in new files.
+- **`npm run tsx -- ...` quoting on Windows pwsh:** the `test` script
+  relies on PowerShell glob quoting; if it breaks, fix the runner
+  rather than dropping the glob silently.
+- **No `any` in shipped code:** `eslint.config.js` errors on
+  `@typescript-eslint/no-explicit-any` for `src/`, `scripts/`, and
+  `plugins/` (tests may use it sparingly). Any justified exception
+  needs a comment explaining why.
+- **`VERSION` / `package.json` version:** `src/index.ts` `VERSION`
+  must stay in sync with `package.json`'s `version`; the smoke test
+  enforces it.
+- **NSH host tests are headless:** `nsh test` is the QuickJS test
+  runner (see https://nsh.dev/docs/testing-and-trace/), not a GUI
+  launch.
