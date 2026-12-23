@@ -97,7 +97,7 @@ stubbed as if finished.
 
 - [x] [TASK-009-wow-plugin](./docs/PLAN-syncdoodad-TASK-009-wow-plugin.md)
 - [x] [TASK-010-nsh-host-settings](./docs/PLAN-syncdoodad-TASK-010-nsh-host-settings.md)
-- [ ] [TASK-011-cli-worker](./docs/PLAN-syncdoodad-TASK-011-cli-worker.md)
+- [x] [TASK-011-cli-worker](./docs/PLAN-syncdoodad-TASK-011-cli-worker.md)
 
 ### Phase 3 — Pipeline & release
 
