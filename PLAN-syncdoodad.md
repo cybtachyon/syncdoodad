@@ -101,7 +101,7 @@ stubbed as if finished.
 
 ### Phase 3 — Pipeline & release
 
-- [ ] [TASK-012-pipeline-scripts](./docs/PLAN-syncdoodad-TASK-012-pipeline-scripts.md)
+- [x] [TASK-012-pipeline-scripts](./docs/PLAN-syncdoodad-TASK-012-pipeline-scripts.md)
 - [ ] [TASK-013-github-actions](./docs/PLAN-syncdoodad-TASK-013-github-actions.md)
 - [ ] [TASK-014-docs-changelog](./docs/PLAN-syncdoodad-TASK-014-docs-changelog.md)
 - [ ] [TASK-015-final-verification](./docs/PLAN-syncdoodad-TASK-015-final-verification.md)

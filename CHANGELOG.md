@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Release pipeline scripts (TASK-012): `scripts/generate.ts` (release.json +
+  RELEASE-NOTES from CHANGELOG), `scripts/compile.ts` (tsc + esbuild single-file
+  worker bundle), `scripts/build-release.ts` (zip/tar.gz + SHA256SUMS, opt-in
+  checksum-verified Syncthing bundling), `scripts/verify.ts` (preflight), and
+  `scripts/syncthing-fetch.ts` (checksum-before-extract download).
+
 - TypeScript project scaffold: strict `tsconfig`, ESLint flat config,
   `node:test` smoke test, and pnpm lockfile (TASK-001).
 - prek lint hooks (`.pre-commit-config.yaml`): standard whitespace/YAML/TOML/JSON
