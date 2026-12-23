@@ -2,7 +2,10 @@
 
 ## Dev Notes
 
-@todo: Add project-specific gotchas here.
+- `prek` (lint hook runner) is not pinned in `mise.toml` yet — the CLI was
+  not installed when the scaffold landed. Install with
+  `uv tool install prek==0.6.2` (latest on PyPI at that time) or
+  `pipx install prek==0.6.2`, then pin a verified version in `mise.toml`.
 
 ## Testing
 

@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "."
+  },
+  "include": ["src", "plugins"],
+  "exclude": ["node_modules", "dist", "release", ".nsh", "target", "test", "scripts"]
+}

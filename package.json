@@ -1,0 +1,27 @@
+{
+  "name": "syncdoodad",
+  "version": "0.1.0",
+  "description": "Fast, native sync for game save data (WoW first), staging-only via Syncthing.",
+  "type": "module",
+  "license": "MPL-2.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "tsx": "tsx",
+    "test": "tsx --test \"test/**/*.test.ts\"",
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0"
+  }
+}
