@@ -104,7 +104,7 @@ stubbed as if finished.
 - [x] [TASK-012-pipeline-scripts](./docs/PLAN-syncdoodad-TASK-012-pipeline-scripts.md)
 - [x] [TASK-013-github-actions](./docs/PLAN-syncdoodad-TASK-013-github-actions.md)
 - [x] [TASK-014-docs-changelog](./docs/PLAN-syncdoodad-TASK-014-docs-changelog.md)
-- [ ] [TASK-015-final-verification](./docs/PLAN-syncdoodad-TASK-015-final-verification.md)
+- [x] [TASK-015-final-verification](./docs/PLAN-syncdoodad-TASK-015-final-verification.md)
 
 ## Dependencies
 
