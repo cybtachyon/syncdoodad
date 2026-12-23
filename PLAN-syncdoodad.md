@@ -83,7 +83,7 @@ stubbed as if finished.
 
 - [x] [TASK-001-scaffold](./docs/PLAN-syncdoodad-TASK-001-scaffold.md)
 - [x] [TASK-002-prek-agents-license](./docs/PLAN-syncdoodad-TASK-002-prek-agents-license.md)
-- [ ] [TASK-003-core-primitives](./docs/PLAN-syncdoodad-TASK-003-core-primitives.md)
+- [x] [TASK-003-core-primitives](./docs/PLAN-syncdoodad-TASK-003-core-primitives.md)
 
 ### Phase 1 — Sync engine
 
