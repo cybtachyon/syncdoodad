@@ -1,0 +1,103 @@
+# CI for Sync Doodad: every push and pull request to `main`.
+#
+# Runs the full local gate set on Windows, Ubuntu and macOS:
+#   pnpm install --frozen-lockfile, pnpm run check, pnpm test,
+#   cargo test (ext/), both `nsh test` discovery variants, pnpm run lint,
+#   and `prek run --all-files`.
+#
+# The `nsh test` steps are deliberately unguarded: if the setup-nsh
+# action or the NSH CLI fails, CI fails. Do not add continue-on-error.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # Version pinned to match `packageManager` in package.json and
+      # mise.toml (pnpm 12.30.1).
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+
+      # Node version from mise.toml (node 26.15.1). pnpm/action-setup
+      # runs first so `cache: pnpm` can locate the pnpm executable.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # NSH 0.10.1, matching mise.toml. `version` accepts an exact
+      # release tag; `nsh --version` must report 0.10.1.
+      # Policy note: pin to a full commit SHA in production if the
+      # org's supply-chain policy requires it (major tag per TASK-013).
+      - name: Set up NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.10.1"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm run check
+
+      - name: Unit tests (node:test via tsx)
+        run: pnpm test
+
+      - name: Rust tests (ext/)
+        working-directory: ext
+        run: cargo test
+
+      # Bare `nsh test` discovers only the host app's tests (app/**).
+      - name: NSH tests (app/)
+        run: nsh test
+
+      # TASK-010 finding: bare discovery does not reach the plugin
+      # tests, so the settings view must be run explicitly.
+      - name: NSH tests (plugins/wow/settings.test.tsx)
+        run: nsh test plugins/wow/settings.test.tsx
+
+      - name: Lint
+        run: pnpm run lint
+
+      # prek 0.6.2 (pinned in mise.toml). Prefer uv's isolated tool
+      # install; fall back to a pip --user install. The bin dir is
+      # appended to GITHUB_PATH for the `prek run` step below.
+      - name: Install prek
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v uv >/dev/null 2>&1; then
+            uv tool install --force "prek==0.6.2"
+            bin_dir="$(uv tool dir --bin)"
+          else
+            python -m pip install --user --upgrade "prek==0.6.2"
+            bin_dir="$(python -c "import sysconfig; print(sysconfig.get_path('scripts', scheme='user'))")"
+          fi
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          export PATH="$bin_dir:$PATH"
+          prek --version
+
+      - name: prek (lint hooks, all files)
+        run: prek run --all-files

@@ -1,0 +1,231 @@
+# Release for Sync Doodad.
+#
+# Triggers: pushing a `v*` tag, or a manual `workflow_dispatch` with a
+# `tag` input (the tag must already exist; `ref` is resolved from the
+# input, falling back to the pushed ref).
+#
+# Jobs:
+#   1. `verify`  -- ubuntu: full toolchain + `scripts/verify.ts --strict`.
+#   2. `build`   -- windows/ubuntu/macos x arch: `scripts/generate.ts`,
+#      `scripts/compile.ts`, `scripts/build-release.ts`, then upload the
+#      archive plus its build-time `SHA256SUMS` as an artifact.
+#   3. `publish` -- needs `build`; verifies every uploaded `SHA256SUMS`,
+#      merges them into one, and creates the GitHub Release. This is
+#      the only job with `permissions: contents: write`.
+#
+# Syncthing bundling is opt-in and off by default (the release then
+# requires Syncthing on PATH). A maintainer opts in by setting the
+# repository variable `BUNDLE_SYNTCHING=true`, or by passing
+# `bundle_syncthing: true` on a manual dispatch. The build script reads
+# `BUNDLE_SYNTCHING=1`, downloads the official Syncthing release and
+# verifies its SHA-256 against upstream BEFORE extracting; a mismatch
+# fails the build and ships nothing. No secrets are required for the
+# default path. Ed25519 `.nshpkg` signing is a documented follow-up:
+# it needs a maintainer key secret and is not wired up here.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1.0). Must already exist."
+        required: true
+        type: string
+      bundle_syncthing:
+        description: "Bundle the checksum-verified Syncthing binary into the release archives. Default: off (Syncthing required on PATH)."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: pnpm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.10.1"
+
+      - name: Install prek
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v uv >/dev/null 2>&1; then
+            uv tool install --force "prek==0.6.2"
+            bin_dir="$(uv tool dir --bin)"
+          else
+            python -m pip install --user --upgrade "prek==0.6.2"
+            bin_dir="$(python -c "import sysconfig; print(sysconfig.get_path('scripts', scheme='user'))")"
+          fi
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          export PATH="$bin_dir:$PATH"
+          prek --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # --strict turns every warning into a failure (cargo / prek must
+      # be present, both are installed above).
+      - name: Verify (strict)
+        run: pnpm run tsx -- scripts/verify.ts --strict
+
+  build:
+    name: build (${{ matrix.release-os }}-${{ matrix.arch }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            release-os: windows
+            arch: x64
+          # GitHub-hosted Windows-on-ARM runner. If this label is ever
+          # unavailable in the repo's runner pool, the job queues
+          # indefinitely -- delete this entry and ship x64 Windows
+          # only until it is.
+          - os: windows-11-arm
+            release-os: windows
+            arch: arm64
+          - os: ubuntu-latest
+            release-os: linux
+            arch: x64
+          - os: ubuntu-24.04-arm
+            release-os: linux
+            arch: arm64
+          # `macos-latest` is arm64-only. The release payload is a
+          # platform- and arch-neutral Node ESM bundle (esbuild), so
+          # the `darwin-x64` archive is produced on the arm64 runner
+          # with an explicit --arch; the arch is archive metadata,
+          # not a native binary difference.
+          - os: macos-latest
+            release-os: darwin
+            arch: x64
+          - os: macos-latest
+            release-os: darwin
+            arch: arm64
+    env:
+      # Opt-in only: repository variable BUNDLE_SYNTCHING=true, or the
+      # manual-dispatch `bundle_syncthing` input. Empty otherwise, so
+      # build-release.ts ships the worker + plugin and requires
+      # Syncthing on PATH (the default).
+      BUNDLE_SYNTCHING: ${{ (vars.BUNDLE_SYNTCHING == 'true' || inputs.bundle_syncthing) && '1' || '' }}
+    steps:
+      # Full history + tags so generate.ts resolves the release tag via
+      # `git describe` (version comes from package.json).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.30.1
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate release metadata
+        run: pnpm run tsx -- scripts/generate.ts
+
+      - name: Compile worker bundle
+        run: pnpm run tsx -- scripts/compile.ts
+
+      - name: Build release archive
+        run: >-
+          pnpm run tsx -- scripts/build-release.ts
+          --os ${{ matrix.release-os }} --arch ${{ matrix.arch }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncdoodad-${{ matrix.release-os }}-${{ matrix.arch }}
+          path: |
+            release/syncdoodad-*-${{ matrix.release-os }}-${{ matrix.arch }}.*
+            release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job writes to the repository (creates the Release).
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: syncdoodad-*
+          path: artifacts
+
+      # Verify each build job's SHA256SUMS against its own archive
+      # first (build-time hashes, not regenerated ones), then merge
+      # them into a single SHA256SUMS covering every archive and
+      # re-verify the merged file against the collected archives.
+      - name: Verify SHA256SUMS and merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          for dir in artifacts/syncdoodad-*; do
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            for f in "$dir"/*.zip "$dir"/*.tar.gz; do
+              [ -e "$f" ] && cp "$f" release/
+            done
+          done
+          : > SHA256SUMS
+          for dir in artifacts/syncdoodad-*; do
+            cat "$dir/SHA256SUMS" >> SHA256SUMS
+          done
+          sort -o SHA256SUMS SHA256SUMS
+          (cd release && sha256sum -c ../SHA256SUMS)
+
+      # Policy note: pin to a full commit SHA in production if the
+      # org's supply-chain policy requires it (major tag per
+      # TASK-013). This action creates the public Release, so it is
+      # the highest-risk `uses:` in the workflow.
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/*.zip
+            release/*.tar.gz
+            SHA256SUMS
