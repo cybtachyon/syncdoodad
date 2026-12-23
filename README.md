@@ -1,19 +1,157 @@
-Sync Doodad is a fast, native app that makes it easy to
-[SyncThing](https://github.com/syncthing/syncthing)s: especially save games.
+# Sync Doodad
 
-## Getting Started
+Sync Doodad is a fast, native app that makes it easy to sync save games
+between your devices — World of Warcraft first — through
+[Syncthing](https://github.com/syncthing/syncthing).
 
-See our most recent [releases](https://github.com/cybtachyon/syncdoodad).
+It never syncs a live game folder. Add-ons and game settings are copied
+out of the game into an internal staging directory after the game exits,
+Syncthing syncs only that staging directory, and data is injected back
+into the game only while the game is stopped. See
+[docs/architecture.md](docs/architecture.md) for the design and its
+current status, and [docs/wow-plugin.md](docs/wow-plugin.md) for how the
+WoW plugin works.
 
-## Features
+## Status (0.1.0)
 
- - Support for many of the most popular games, like World of Warcraft,
-   Dark Souls, Assassin's Creed, Outward, and more.
-   See https://store.steampowered.com/curator/45557649-No-Cloud-Saves/.
- - Can link to Google Drive, OneDrive, and ProtonDrive.
- - TypeScript Plugin-based design makes it easy to add new games or Sync Links.
+Implemented and tested:
 
-## Roadmap
+- **World of Warcraft plugin** — every installed flavor and every
+  installed add-on (discovered from `Interface/AddOns/*/*.toc`, never a
+  hard-coded list), including Auctionator. Class A latest-wins
+  databases, Class B machine-specific UI/layout merging, and plain
+  file sync, all through staging with `.meta.json` sidecars.
+- **Headless CLI / worker** — `doctor`, `detect`, `extract`, `inject`,
+  `sync-once`, and `watch` (the watchdog/supervisor loop), runnable
+  today without the GUI.
+- **NSH desktop host (0.10.1)** — tray/status window listing plugins
+  and Syncthing status, plus an on-demand WoW settings view. Closing
+  the window hides it; quitting happens only from the tray menu or the
+  Quit button.
+- **Syncthing sidecar** — spawned on an ephemeral loopback port,
+  driven over the REST API (`/rest/events`), with pause-on-launch /
+  unpause-after-extract and orphan-safe shutdown.
+- **Release pipeline** — unsigned, single-file JS-bundle archives
+  (`syncdoodad-0.1.0-<os>-<arch>.zip` / `.tar.gz`) with `SHA256SUMS`.
 
- - Integration with [Heroic Games Launcher](https://heroicgameslauncher.com/):
-   See cloud save status right in the launcher.
+Not shipped in 0.1.0 (roadmap, not features):
+
+- Other games, including Dark Souls I–III.
+- Cloud sync links (Google Drive, OneDrive, ProtonDrive).
+- Heroic Games Launcher integration.
+- Ed25519 `.nshpkg` signing — 0.1.0 releases are unsigned.
+- Syncthing bundling — off by default; the release requires Syncthing
+  on `PATH`. Bundling is opt-in at build time (`BUNDLE_SYNTCHING=1`)
+  and, when enabled, downloads the pinned Syncthing release
+  (default `v1.28.0`) and verifies its SHA-256 against upstream
+  before extracting.
+- A live Rust `nshm:*` host binding — the Rust modules in `ext/` are
+  implemented and tested as a standalone crate, but the
+  feature-gated NSH binding is still an unverified stub. The shipped
+  worker uses the TypeScript reference implementations.
+
+## Quick Start (from source)
+
+Requires Node.js ≥ 22 and pnpm 12.30.1 (see `mise.toml`). Use pnpm
+only — there is no other lockfile.
+
+```powershell
+pnpm install
+pnpm run tsx -- scripts/cli.ts --help
+```
+
+List the commands and flags. Then check your environment:
+
+```powershell
+pnpm run tsx -- scripts/cli.ts doctor
+```
+
+`doctor` prints the Node version, whether Syncthing was found on
+`PATH`, the app-data and staging paths, your `machineId`, and the WoW
+flavors/add-ons it discovered. Exit codes: `0` when at least one WoW
+flavor is found, `2` when none is found (the report is still
+printed), `1` for usage errors, `3` for sync errors. On a machine
+without a WoW install (or without Syncthing on `PATH`) `doctor`
+exits `2` with a warning — that is expected, not a crash. Point it
+at an install explicitly:
+
+```powershell
+pnpm run tsx -- scripts/cli.ts doctor --wow-dir "C:\Program Files\World of Warcraft" --app-data "$env:APPDATA\SyncDoodad"
+```
+
+Other commands:
+
+```powershell
+# Print discovered installs and add-ons as JSON
+pnpm run tsx -- scripts/cli.ts detect --wow-dir <path>
+
+# Game -> staging (run after the game exits)
+pnpm run tsx -- scripts/cli.ts extract --wow-dir <path> --app-data <path>
+
+# Staging -> game, rolling .bak snapshots first (game must be stopped)
+pnpm run tsx -- scripts/cli.ts inject --wow-dir <path> --app-data <path>
+
+# One-shot extract -> (optional --local-sync peer copy) -> inject.
+# Offline/testing path; the real path is Syncthing.
+pnpm run tsx -- scripts/cli.ts sync-once --wow-dir <path>
+
+# Watchdog/supervisor loop: pause the Syncthing folder while WoW runs,
+# extract after the 3-second exit debounce. Ctrl+C to stop.
+# Without Syncthing on PATH this warns and runs local-staging only.
+pnpm run tsx -- scripts/cli.ts watch --wow-dir <path> --app-data <path>
+```
+
+Global flags: `--config <path>` (JSON: `wowDir`, `appData`,
+`syncthingPath`, `debounceMs`, `settings`), `--wow-dir`, `--app-data`,
+`--syncthing-path`, `--json`, `--verbose`.
+
+## Using a release archive
+
+A release archive contains the compiled worker, not a desktop
+installer:
+
+- `syncdoodad.mjs` — the single-file Node ESM worker bundle
+  (Node.js ≥ 22 required).
+- `plugins/wow/manifest.json` — the WoW plugin manifest.
+- `release.json`, `README.txt`, and `LICENSE` (MPL-2.0).
+- `syncthing/` — only in builds made with `BUNDLE_SYNTCHING=1`
+  (checksum-verified Syncthing binary); otherwise install Syncthing
+  yourself and put it on `PATH`.
+- `SHA256SUMS` sits next to the archive; verify with
+  `sha256sum -c SHA256SUMS` (or `Get-FileHash` on Windows) before
+  extracting.
+
+```powershell
+node syncdoodad.mjs --help
+node syncdoodad.mjs doctor
+node syncdoodad.mjs watch
+```
+
+## What is in a release
+
+- Windows: `syncdoodad-0.1.0-windows-<arch>.zip`; Linux and macOS:
+  `syncdoodad-0.1.0-<linux|darwin>-<arch>.tar.gz`, plus one merged
+  `SHA256SUMS`.
+- Built by `scripts/generate.ts` → `scripts/compile.ts` →
+  `scripts/build-release.ts` and published by
+  `.github/workflows/release.yml` on a `v*` tag. All artifacts are
+  **unsigned**; `.nshpkg` signing is deferred until a maintainer key
+  exists.
+
+## Development
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm run check      # tsc --noEmit
+pnpm test           # node:test via tsx (fixture WoW trees, stub Syncthing)
+pnpm run lint       # eslint .
+prek run --all-files
+cargo test --manifest-path ext/Cargo.toml   # Rust ext/ crate, offline-safe
+nsh test                                      # NSH host tests (needs nsh 0.10.1)
+nsh test plugins/wow/settings.test.tsx        # plugin settings view tests
+```
+
+See [docs/testing.md](docs/testing.md) for how the test layers map
+together and the manual two-machine checklist, and `AGENTS.md` for
+project conventions. [CHANGELOG.md](CHANGELOG.md) records what
+shipped in each release.

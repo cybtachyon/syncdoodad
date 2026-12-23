@@ -1,20 +1,58 @@
 Sync Doodad is a single-process Native Shell (nsh) desktop app that minimizes to
-the system tray and keeps a background tokio supervisor running independently of
+the system tray and keeps a background supervisor running independently of
 the UI window lifecycle, cross-platform on Windows, Linux, and MacOS.
+As shipped, that supervisor is TypeScript (`src/engine/`), not a Rust/tokio
+host: there is no Rust host process yet. The tray/window behaviour is
+implemented in the NSH host (`app/App.tsx`); the background loops run in
+the headless TS worker (`src/` + `plugins/wow/`), which the CLI drives
+today. A Rust host is design intent, not 0.1.0 reality.
 
-It uses OS hold guards and Job Objects/process groups to manage an isolated
-SyncThing sidecar on an ephemeral local port. Rather than syncing live game
-directories directly, a Rust process watchdog pauses SyncThing folders while
+It manages an isolated SyncThing sidecar on an ephemeral local port
+(design intent: OS hold guards and Job Objects/process groups;
+as shipped, process-group / `taskkill` tree kills — see the Status
+table). Rather than syncing live game
+directories directly, a process watchdog (TypeScript, `src/engine/`) pauses SyncThing folders while
 games are running and coordinates atomic, snapshot-backed extract() and inject()
 pipelines through an internal staging directory after game exit.
 
+## Status (as shipped in 0.1.0)
+
+This document is still the design source of truth; the table below records
+what the code actually does. Where the design text below describes a
+subsystem that is only Partial, the correction is noted inline.
+
+| Subsystem | Status | Notes |
+| --- | --- | --- |
+| WoW plugin (flavors, add-on discovery, extract/inject, Class A/B) | Implemented | TypeScript under `plugins/wow/`, fixture-tested; see `docs/wow-plugin.md`. |
+| CLI / headless worker (`doctor`, `detect`, `extract`, `inject`, `sync-once`, `watch`) | Implemented | `src/cli.ts` + `scripts/cli.ts`; verified against fixture WoW trees. |
+| NSH host shell + WoW settings view (NSH 0.10.1) | Implemented | `nsh.json`, `app/App.tsx`, `plugins/wow/settings.tsx`. `nsh test`: 3 app + 4 settings tests. Window close hides the window (`closeOnPress={false}` + `onClosePress` hide, `Application.setQuitMode("explicit")`); quit only via tray menu / Quit button. |
+| Syncthing sidecar (TS supervisor + REST client) | Implemented | `src/syncthing/`: spawn on `127.0.0.1:0`, parse `config.xml` once, runtime state from `/rest/events`; pause/unpause via `PATCH /rest/config/folders/<id>`; Unix process-group kill and Windows `taskkill /T /F` tree kill. No real Syncthing binary is used in tests (in-process stub). |
+| Watchdog / supervisor engine | Implemented | `src/engine/`: 3 s exit debounce (`EXIT_DEBOUNCE_MS = 3000`), per-plugin mutex, rolling `.bak` snapshots (max 3), single-instance lock, failure isolation via `onError`. |
+| Lua SavedVariables surgeon | Implemented (TS reference) | `src/lua/` (lexer/parser/serializer, `extractKeys`/`patchKeys`, `Config.wtf`). The Rust `ext/` mirror is implemented and `cargo test`-green against the shared golden fixtures, but is **not** a live QuickJS binding. |
+| Rust `ext/` modules (`nshm:saves`, `nshm:lua`, `nshm:machine`) | Partial | Pure logic implemented in `ext/` (std-only, `cargo test` 71 tests). The NSH binding in `ext/src/nsh_binding.rs` is a feature-gated (`nsh`, default off) unverified stub that refuses to register; `nsh.json` declares no `"rust": "./ext"` entry. The TS worker uses the TS reference implementations. |
+| Capability sandbox / path-jailed I/O | Partial | In the TS worker, all plugin file access goes through the jail (`plugins/wow/jailed-fs.ts` is the only plugin file importing `node:fs`); the Rust jail mirrors the contract. Live QuickJS capability enforcement depends on the unverified `nshm` binding above. |
+| Staging-only sync | Implemented | Syncthing only ever watches `<app_data>/staging/<plugin_id>/`; live `WTF/` folders are never Syncthing folders. |
+| Syncthing bundling in releases | Partial (opt-in only) | Default releases require Syncthing on `PATH`. `BUNDLE_SYNTCHING=1` / `--bundle-syncthing` downloads the pinned Syncthing release (default `v1.28.0`) and verifies its SHA-256 against upstream before extracting; a mismatch fails the build. |
+| Release artifacts | Implemented (unsigned) | `scripts/generate.ts` → `compile.ts` → `build-release.ts` produce a single-file `syncdoodad.mjs` bundle in a Windows `.zip` / other-OS `.tar.gz`, plus `release.json`, `README.txt`, `LICENSE`, and `SHA256SUMS`. No `.nshpkg` / desktop installer is built. |
+| Ed25519 `.nshpkg` signing | Deferred | 0.1.0 is unsigned; signing needs a maintainer key. |
+| Cloud sync links (Google Drive, OneDrive, ProtonDrive) | Deferred | No implementation. |
+| Dark Souls I–III, other games | Deferred | Only World of Warcraft ships. |
+| Heroic Games Launcher integration | Deferred | No implementation. |
+| Windows Job Object enforcement (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) in a Rust host | Deferred | The TS supervisor cannot assign a Job Object from Node; it falls back to `CREATE_NEW_PROCESS_GROUP` + `taskkill /T /F`. Job Object enforcement remains Rust-host design intent, pending the `ext/` binding. |
+| `PR_SET_PDEATHSIG(SIGKILL)` on Linux | Deferred (design only) | The TS supervisor kills the child's process group on `stop()`; no `PR_SET_PDEATHSIG` is set anywhere in shipped code. |
+
 Plugins are split between headless background QuickJS worker isolates and
 on-demand .nshpkg settings views, interacting with the host strictly through
-capability-sandboxed Rust ext/ modules (nshm:saves, nshm:lua, and nshm:machine)
-that handle heavy game settings file AST merging in Rust—enforcing
-timestamp-based latest-wins rules for databases (like World of Warcraft's
-Auctionator, for example) while preserving local machine-specific overrides for
-monitor layouts and UI coordinates.
+capability-sandboxed Rust ext/ modules (nshm:saves, nshm:lua, and nshm:machine).
+As shipped, that last clause is aspirational: the worker runs the
+TypeScript reference implementations in `src/lua/` and `src/core/`
+(path jail, atomic writes, machine fingerprint), and the Rust modules
+in `ext/` mirror their contracts against shared golden fixtures.
+Live `nshm:*` bindings land only when the `nsh` feature is verified
+against a real NSH 0.10.1 host (see `ext/README.md`). The design intent
+is unchanged: timestamp-based latest-wins rules for databases (like
+World of Warcraft's Auctionator, for example) while preserving local
+machine-specific overrides for monitor layouts and UI coordinates.
 
 ## Process & Window Lifecycle (Single-Process Tray Host)
 
@@ -23,43 +61,61 @@ Application Boot Order:
     1. Acquire a single-instance OS lock (named mutex on Windows,
        flock on Linux/macOS) before initializing UI or Syncthing;
        exit immediately if another instance is active.
-    2. Spawn the background tokio runtime and core supervisor actor before
-       creating the nsh GUI window so sync/watch loops survive window teardown.
-    3. Register the OS system tray icon (tray-icon crate) and intercept window
-       close events (CloseRequested) to hide/destroy the GTK 4 / Win32 / AppKit
-       window while keeping the process and tokio runtime alive.
+    2. Start the background supervisor before
+        creating the nsh GUI window so sync/watch loops survive window teardown.
+    3. Register the OS system tray icon and intercept window
+        close events to hide the window while keeping the process and
+        background supervisor alive. As shipped this is
+        `closeOnPress={false}` + `onClosePress` hide in `app/App.tsx`
+        (verified against NSH 0.10.1), with
+        `Application.setQuitMode("explicit")` as the quit backstop.
 
 Linux / Wayland Gotcha: Do not rely on gtk::Application default window-count
 lifetime management, which terminates the process when the last window closes;
 hold an explicit gio::ApplicationHoldGuard while the tray icon is active.
 
-## SyncThing Sidecar Supervisor (Rust Core)
+## SyncThing Sidecar Supervisor
+
+Implemented in TypeScript (`src/syncthing/`), not a Rust core. The
+supervisor, client, and `config.xml` parser below are the shipped
+behaviour; the Rust-host framing was design intent.
 
 Isolation & Port Discovery:
  - Spawn SyncThing with
-   `--no-browser --home=<app_data>/syncthing --gui-address=127.0.0.1:0`.
- - Parse `config.xml` (or stdout) on startup to read the ephemeral REST port and
-   auto-generated <apikey>.
- - Orphan Prevention:
-   - Windows: Assign the child handle to a Win32 Job Object with
-     `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
-   - Linux/macOS: Spawn in a new process group (process_group(0)) and set
-     `PR_SET_PDEATHSIG(SIGKILL)` on Linux so a SIGKILL to the nsh host never
-     leaves an orphaned Go daemon holding file locks.
- - State Synchronization: Subscribe to Syncthing's /rest/events long-polling
-   stream in Rust; push normalized state updates to the nsh reactive signals
-   rather than polling or caching `config.xml`.
+    `--no-browser --home=<app_data>/syncthing --gui-address=127.0.0.1:0`.
+  - Parse `config.xml` once at startup to read the ephemeral REST port and
+    auto-generated <apikey>.
+  - Orphan Prevention:
+    - Windows: Assign the child handle to a Win32 Job Object with
+       `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+       **Not enforced as shipped** — see the Status table. The TS
+       supervisor spawns with `detached: true`
+       (`CREATE_NEW_PROCESS_GROUP`) and kills the process tree with
+       `taskkill /T /F` (falling back to `child.kill()`).
+    - Linux/macOS: Spawn in a new process group (process_group(0)) and set
+       `PR_SET_PDEATHSIG(SIGKILL)` on Linux so a SIGKILL to the nsh host never
+        leaves an orphaned Go daemon holding file locks.
+       **Process-group kill is implemented; `PR_SET_PDEATHSIG` is not**
+       (see the Status table).
+  - State Synchronization: Subscribe to Syncthing's /rest/events long-polling
+    stream in Rust; push normalized state updates to the nsh reactive signals
+    rather than polling or caching `config.xml`.
+
+   As shipped, the TS supervisor polls `/rest/events` and the
+   supervisor engine acts on `FolderCompletion` / `ItemFinished`;
+   `config.xml` is never re-read for runtime state.
 
 ## Staging Directory & Game Process Watchdog
 
- - Never Sync Live Game Folders Directly: SyncThing must only watch an internal
-   <app_data>/staging/<plugin_id>/ directory.
- - Process Detection (sysinfo):
-   - Watch for the plug-in configured executible list.
-     e.g. Wow.exe / WowClassic.exe, wine64-preloader / proton child on Linux.
-   - On Game Launch: Immediately call Syncthing PATCH /rest/config/folders/<id>
-     with {"paused": true} so incoming network updates never mutate staging
-     mid-session.
+  - Never Sync Live Game Folders Directly: SyncThing must only watch an internal
+    <app_data>/staging/<plugin_id>/ directory.
+  - Process Detection (dependency-free `ps` / `tasklist` parsing in
+    `src/engine/process-source.ts`):
+     - Watch for the plug-in configured executible list.
+       e.g. Wow.exe / WowClassic.exe, wine64-preloader / proton child on Linux.
+     - On Game Launch: Immediately call Syncthing PATCH /rest/config/folders/<id>
+        with {"paused": true} so incoming network updates never mutate staging
+        mid-session.
    - On Game Exit: Wait for a 3-second debounce after process termination
      (allowing Battle.net / WoW to flush SavedVariables .lua and .lua.bak
      renames), run the plugin's extract() pipeline into staging, then unpause
@@ -70,6 +126,12 @@ Isolation & Port Discovery:
    plugin's inject() pipeline.
 
 ## Rust ext/ Modules (nshm) & Capability Sandbox
+
+**As shipped:** the `ext/` crate implements the pure logic below and
+is `cargo test`-green standalone, but its NSH binding is a
+feature-gated unverified stub — the worker runs the TypeScript
+reference implementations in `src/lua/` and `src/core/`. The bullets
+below are the design intent for when the binding is verified.
 
 Do not expose raw fs or child_process to QuickJS. Build domain-specific Rust
 modules in ext/ enforced against the plugin's manifest:
@@ -125,9 +187,14 @@ Split plugin code into two execution contexts:
 
 ## Trust & Signing Policy (.nshpkg)
 
- - Bundle the first-party WoW plugin signed with your offline Ed25519 root key
-   so it loads silently with nshm:saves, nshm:lua, and nshm:machine capabilities.
+ - **Deferred.** The first-party WoW plugin is **not** signed in 0.1.0:
+   there is no Ed25519 maintainer key yet, and no `.nshpkg` is built
+   by the release pipeline. The design intent — bundle the plugin
+   signed with an offline Ed25519 root key so it loads with
+   `nshm:saves`, `nshm:lua`, and `nshm:machine` capabilities — is
+   recorded here, not shipped. Release artifacts are unsigned
+   JS-bundle archives (see the Status table).
  - For community/local plugins, require an explicit user consent prompt
-   displaying the manifest's requested nshm capabilities and target paths before
-   registering the headless worker isolate.
- - The codebase must remain SyncThing-compatible MPL-2.0 licensed.
+    displaying the manifest's requested nshm capabilities and target paths before
+     registering the headless worker isolate.
+  - The codebase must remain SyncThing-compatible MPL-2.0 licensed.

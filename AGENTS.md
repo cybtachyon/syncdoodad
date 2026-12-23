@@ -4,10 +4,13 @@ Non-obvious project knowledge for agents and contributors. The design
 source of truth is `docs/architecture.md`; the task-by-task source of
 truth is `PLAN-syncdoodad.md` plus one file per task in `docs/`
 (`PLAN-syncdoodad-TASK-*.md`). Do not claim a subsystem is implemented
-until its task file's Definition of Done is met and committed. As of
-TASK-002, only the TASK-001 scaffold exists (`src/index.ts` exporting
-`VERSION`, one smoke test); everything below describes the planned
-architecture that later tasks must honour.
+until its task file's Definition of Done is met and committed.
+TASK-001..014 are committed: the WoW plugin, CLI, NSH host, pipeline,
+and CI/release workflows exist. `docs/architecture.md` carries a
+Status table (Implemented / Partial / Deferred) that is the
+authoritative "what shipped" record; the sections below describe the
+architecture that code must honour, including the still-deferred
+parts (Rust `nshm` binding, signing, cloud, Dark Souls, Heroic).
 
 ## What Sync Doodad is
 
@@ -130,9 +133,9 @@ Cloud sync links (Google Drive, OneDrive, ProtonDrive), Dark Souls
 I–III, other games, Heroic Games Launcher integration, release
 signing, and Syncthing bundling (`BUNDLE_SYNTCHING=1` only opts in;
 default ships worker + plugin and requires Syncthing on PATH) are all
-deferred. `README.md` claims for these are aspirational; TASK-014
-rewrites the docs to match what shipped. Leave a `TODO` / deferred
-marker rather than a fake implementation.
+deferred. `README.md` and `docs/architecture.md` mark these as
+deferred (TASK-014). Leave a `TODO` / deferred marker rather than a
+fake implementation.
 
 ## Toolchain & package manager
 
@@ -202,26 +205,31 @@ the REST surface used; process/watchdog tests use fake process sources
 and fake clocks. NSH host tests (`nsh test`, headless QuickJS runner)
 run in CI where `native-shell/setup-nsh` installs the CLI.
 
-## CI / release flow (planned)
+## CI / release flow
 
 `.github/workflows/ci.yml` (push/PR to `main`, windows/ubuntu/macos
 matrix): frozen-lockfile install, `check`, `test`, `cargo test`,
-`nsh test`, `lint`, `prek run --all-files` (prek installed via pip/uv).
+`nsh test` (both `nsh test` and `nsh test plugins/wow/settings.test.tsx`,
+unguarded), `lint`, `prek run --all-files` (prek installed via pip/uv).
 `.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
 verify job (`scripts/verify.ts --strict`) → per-OS build jobs
 (`scripts/generate.ts`, `compile.ts`, `build-release.ts`, artifacts
 uploaded) → publish job only (creates the GitHub Release from
-`SHA256SUMS`-verified artifacts). Pushing the `v0.1.0` tag is a
-TASK-015 decision — do not tag as part of ordinary tasks.
+`SHA256SUMS`-verified artifacts). Artifacts are unsigned JS-bundle
+archives (no `.nshpkg`). Pushing the `v0.1.0` tag is a TASK-015
+decision — do not tag as part of ordinary tasks.
 
 ## Gotchas
 
-- **No WoW install, no Syncthing, no `gh`, and the NSH CLI is NOT
-  installed on this dev machine** (the NSH 0.10.1 download 404'd;
-  retry with `v0.10.1`). Do not block on NSH: write `nsh test` tests
-  that are syntactically valid and let CI be the gate, and record the
-  status honestly in the commit message. Likewise never claim a real
-  WoW/Syncthing run happened.
+- **No WoW install, no Syncthing, no `gh` on this dev machine.**
+  NSH 0.10.1 installed successfully during TASK-010 (the
+  `v0.10.1` retry after the initial 404) and `nsh test` passed
+  locally (3 app + 4 settings tests); the binary may need
+  reinstalling via `mise` in a fresh shell. CI installs it via
+  `native-shell/setup-nsh@v1` and runs `nsh test` unguarded — if
+  it is not on `PATH` locally, let CI be the gate and record the
+  status honestly. Likewise never claim a real WoW/Syncthing run
+  happened.
 - **NSH 0.10.1 quirks:** verify every host API against the 0.10.1
   docs before using it (e.g. window-close interception /
   `Application.setQuitMode`, tray behaviour). If an API is absent,
