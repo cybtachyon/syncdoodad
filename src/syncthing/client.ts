@@ -44,6 +44,10 @@ export interface SyncthingSystemStatus {
   [key: string]: unknown;
 }
 
+/** Default `getEvents` long-poll timeout when a caller does not say.
+ * The supervisor's event loop overrides this with a shorter value. */
+export const DEFAULT_EVENTS_TIMEOUT_SEC = 30;
+
 export interface SyncthingClientOptions {
   /** `http://127.0.0.1:<port>` — trailing slash is tolerated. */
   baseUrl: string;
@@ -337,7 +341,7 @@ export class SyncthingClient {
    */
   async getEvents(
     since = 0,
-    timeout = 30,
+    timeout = DEFAULT_EVENTS_TIMEOUT_SEC,
     options: { signal?: AbortSignal } = {},
   ): Promise<GetEventsResult> {
     if (!Number.isInteger(since) || since < 0) {

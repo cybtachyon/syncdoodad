@@ -13,12 +13,10 @@
  *    An extract failure leaves the folder paused (no unpause) and
  *    is reported via `onError`.
  *
- * Error routing (TASK-003 flag): `debounce()` invokes its callback
- * from a timer with `void invoke()`, so a rejection from the timer
- * path would be unhandled. This module therefore never lets an
- * async failure escape a timer or poll callback: the debounce
- * handler and `pollOnce()` catch everything and route it to
- * `onError(error, { phase })`. `pollOnce()` consequently never
+ * Error routing: the debounce handler catches everything and routes
+ * it to `onError(error, { phase })`, and the `debounce()` call also
+ * supplies an `onError` safety net for anything escaping the handler
+ * on the fire-and-forget timer path. `pollOnce()` consequently never
  * rejects. A pause failure is retried on the next poll while the
  * game is still running; a failed pause does not change the state.
  *
@@ -26,6 +24,7 @@
  * also be called directly (tests do this with a fake clock).
  */
 import {
+  DEFAULT_POLL_INTERVAL_MS,
   EXIT_DEBOUNCE_MS,
   SystemClock,
   debounce,
@@ -123,7 +122,7 @@ export class Watchdog {
     this.pauseFolderFn = options.pauseFolder;
     this.unpauseFolderFn = options.unpauseFolder;
     this.clock = options.clock ?? new SystemClock();
-    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1000);
+    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
     this.executables = options.executables ?? options.plugin.executables ?? DEFAULT_GAME_EXECUTABLES;
     this.gamePaths = options.gamePaths ?? options.plugin.gamePaths ?? [];
     this.caseInsensitive = options.caseInsensitive ?? process.platform === "win32";
@@ -131,12 +130,14 @@ export class Watchdog {
     this.onStateChangeHandler = options.onStateChange;
     this.onStoppedHandler = options.onStopped;
 
-    // The handler catches everything itself (see the module header):
-    // the core `debounce` timer path does `void invoke()`, so this
-    // wrapper must never reject.
+    // The handler catches everything itself (see the module header);
+    // the `onError` argument is a safety net for anything escaping it
+    // on the fire-and-forget timer path.
     this.debouncedExit = debounce(async (scheduledEpoch: number) => {
       await this.handleDebounceExpiry(scheduledEpoch);
-    }, Math.max(0, options.exitDebounceMs ?? EXIT_DEBOUNCE_MS), this.clock);
+    }, Math.max(0, options.exitDebounceMs ?? EXIT_DEBOUNCE_MS), this.clock, (error) => {
+      this.reportError(error, "callback");
+    });
   }
 
   getState(): WatchdogState {

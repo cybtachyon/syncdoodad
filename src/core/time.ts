@@ -11,6 +11,14 @@
  * SavedVariables before `extract()` runs. */
 export const EXIT_DEBOUNCE_MS = 3000;
 
+/** Default poll interval for the watchdog and supervisor event loops. */
+export const DEFAULT_POLL_INTERVAL_MS = 1000;
+
+/** Clamp a delay to a non-negative value accepted by timer APIs. */
+function clampDelay(ms: number): number {
+  return Math.max(0, ms);
+}
+
 export interface Clock {
   /** Current time in milliseconds since the Unix epoch. */
   now(): number;
@@ -28,7 +36,7 @@ export class SystemClock implements Clock {
   }
 
   setTimeout(callback: () => void, ms: number): unknown {
-    return setTimeout(callback, Math.max(0, ms));
+    return setTimeout(callback, clampDelay(ms));
   }
 
   clearTimeout(handle: unknown): void {
@@ -37,7 +45,7 @@ export class SystemClock implements Clock {
 
   sleep(ms: number): Promise<void> {
     return new Promise((resolvePromise) => {
-      this.setTimeout(resolvePromise, Math.max(0, ms));
+      this.setTimeout(resolvePromise, clampDelay(ms));
     });
   }
 }
@@ -74,7 +82,7 @@ export class FakeClock implements Clock {
     const id = this.nextId++;
     this.timers.set(id, {
       id,
-      due: this.currentTime + Math.max(0, ms),
+      due: this.currentTime + clampDelay(ms),
       sequence: this.sequence++,
       callback,
     });
@@ -89,7 +97,7 @@ export class FakeClock implements Clock {
 
   sleep(ms: number): Promise<void> {
     return new Promise((resolvePromise) => {
-      this.setTimeout(resolvePromise, Math.max(0, ms));
+      this.setTimeout(resolvePromise, clampDelay(ms));
     });
   }
 
@@ -139,13 +147,22 @@ export type DebouncedFunction<Args extends unknown[]> = ((
  * Trailing-edge debounce: repeated calls reset the timer, and `fn`
  * runs once, with the latest arguments, `waitMs` after the last call.
  * `clock` defaults to a {@link SystemClock}.
+ *
+ * The timer path is fire-and-forget: a rejection from `fn` invoked by
+ * the timer (not by {@link DebouncedFunction.flush}) is routed to
+ * `onError` when one is supplied, and swallowed otherwise — it never
+ * becomes an unhandled rejection. Callers whose `fn` can fail must
+ * supply `onError` (or drive the work through `flush()`, which
+ * rejects to its awaiter). `onError` itself is guarded: a throwing
+ * handler is swallowed so it cannot escape a timer callback.
  */
 export function debounce<Args extends unknown[]>(
   fn: (...args: Args) => void | Promise<void>,
   waitMs: number,
   clock: Clock = new SystemClock(),
+  onError?: (error: unknown) => void,
 ): DebouncedFunction<Args> {
-  const wait = Math.max(0, waitMs);
+  const wait = clampDelay(waitMs);
   let handle: unknown;
   let lastArgs: Args | undefined;
   let scheduled = false;
@@ -160,15 +177,24 @@ export function debounce<Args extends unknown[]>(
     }
   };
 
+  const invokeFromTimer = (): void => {
+    invoke().catch((error: unknown) => {
+      if (onError === undefined) return;
+      try {
+        onError(error);
+      } catch {
+        // A faulty error handler must never escape a timer callback.
+      }
+    });
+  };
+
   const debounced = (...args: Args): void => {
     lastArgs = args;
     if (scheduled) {
       clock.clearTimeout(handle);
     }
     scheduled = true;
-    handle = clock.setTimeout(() => {
-      void invoke();
-    }, wait);
+    handle = clock.setTimeout(invokeFromTimer, wait);
   };
 
   debounced.cancel = (): void => {

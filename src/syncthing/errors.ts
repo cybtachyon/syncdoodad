@@ -5,6 +5,10 @@
  */
 import { SyncDoodadError } from "../core/errors.js";
 
+/** Cap stored response bodies so a hostile/huge error page cannot
+ * bloat logs and error objects. */
+const MAX_RESPONSE_BODY_CHARS = 500;
+
 /** A Syncthing REST call failed for a non-HTTP reason (network, bad shape). */
 export class SyncthingError extends SyncDoodadError {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -26,7 +30,7 @@ export class SyncthingHttpError extends SyncthingError {
     this.status = status;
     this.method = method;
     this.url = url;
-    this.responseBody = responseBody.slice(0, 500);
+    this.responseBody = responseBody.slice(0, MAX_RESPONSE_BODY_CHARS);
   }
 }
 

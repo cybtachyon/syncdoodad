@@ -61,8 +61,9 @@ function fail(token: Token, message: string): never {
 
 /** Reject sources over {@link MAX_LUA_FILE_BYTES} (measured in UTF-8 bytes). */
 export function assertWithinBudget(source: string): void {
-  if (new TextEncoder().encode(source).length > MAX_LUA_FILE_BYTES) {
-    throw new LuaFileTooLargeError(new TextEncoder().encode(source).length, MAX_LUA_FILE_BYTES);
+  const byteLength = new TextEncoder().encode(source).length;
+  if (byteLength > MAX_LUA_FILE_BYTES) {
+    throw new LuaFileTooLargeError(byteLength, MAX_LUA_FILE_BYTES);
   }
 }
 

@@ -35,6 +35,8 @@ export interface MachineInfo {
 const FALLBACK_MONITORS = 1;
 const FALLBACK_RESOLUTION: PrimaryResolution = { width: 1920, height: 1080 };
 const FALLBACK_UI_SCALE = 1;
+/** Hex chars of the SHA-256 digest used as `machineId`. */
+export const MACHINE_ID_HEX_LENGTH = 16;
 
 function safeCall<T>(fn: () => T, fallback: T): T {
   try {
@@ -86,7 +88,10 @@ export class MachineContext implements MachineInfo {
         safeCall(deps.arch ?? (() => process.arch), "unknown"),
         env.SYNC_DOODAD_MACHINE_ID ?? "",
       ].join("|");
-      this.machineId = createHash("sha256").update(material, "utf8").digest("hex").slice(0, 16);
+      this.machineId = createHash("sha256")
+        .update(material, "utf8")
+        .digest("hex")
+        .slice(0, MACHINE_ID_HEX_LENGTH);
     }
     this.monitorCount = parsePositiveInt(env.SYNC_DOODAD_MONITORS, FALLBACK_MONITORS);
     this.primaryResolution = parseResolution(env.SYNC_DOODAD_RESOLUTION);

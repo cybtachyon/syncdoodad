@@ -194,8 +194,8 @@ pub struct PrimaryResolution {
 impl Default for PrimaryResolution {
     fn default() -> Self {
         Self {
-            width: 1920,
-            height: 1080,
+            width: FALLBACK_RESOLUTION_WIDTH,
+            height: FALLBACK_RESOLUTION_HEIGHT,
         }
     }
 }
@@ -211,6 +211,10 @@ pub struct MachineInfo {
 
 const FALLBACK_MONITORS: u32 = 1;
 const FALLBACK_UI_SCALE: f64 = 1.0;
+const FALLBACK_RESOLUTION_WIDTH: u32 = 1920;
+const FALLBACK_RESOLUTION_HEIGHT: u32 = 1080;
+/// Hex chars of the SHA-256 digest used as `machineId`.
+pub const MACHINE_ID_HEX_LENGTH: usize = 16;
 
 /// The machineId for `hostname`/`platform`/`arch` given the raw value
 /// of `SYNC_DOODAD_MACHINE_ID` (`None` when unset). A non-empty
@@ -229,7 +233,7 @@ pub fn machine_id(
         }
     }
     let material = format!("{hostname}|{platform}|{arch}|{raw}");
-    sha256_hex(material.as_bytes())[..16].to_string()
+    sha256_hex(material.as_bytes())[..MACHINE_ID_HEX_LENGTH].to_string()
 }
 
 fn parse_positive_int(raw: Option<&str>, fallback: u32) -> u32 {

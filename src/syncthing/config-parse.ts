@@ -39,6 +39,9 @@ export interface ParsedSyncthingConfig {
   deviceIds: string[];
 }
 
+/** Highest valid TCP/UDP port number. */
+const MAX_PORT = 65535;
+
 /** Split `host:port` (IPv6 hosts in brackets) and validate the port. */
 export function parseGuiAddress(address: string): { host: string; port: number } {
   const trimmed = address.trim();
@@ -66,7 +69,7 @@ function validateHostPort(host: string, portText: string, rawAddress: string): {
     );
   }
   const port = Number(portText);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) {
     // Port 0 is what we requested (`127.0.0.1:0`); Syncthing must have
     // resolved it to a real port before writing config.xml.
     throw new SyncthingConfigError(

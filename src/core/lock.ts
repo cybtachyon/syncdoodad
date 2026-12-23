@@ -21,6 +21,9 @@ import { AlreadyRunningError, LockError } from "./errors.js";
  * the app forever. */
 export const DEFAULT_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
+/** Acquisition attempts before giving up on a contended lock file. */
+const MAX_ACQUIRE_ATTEMPTS = 3;
+
 export interface LockFileContents {
   pid: number;
   /** ISO-8601 UTC timestamp of acquisition. */
@@ -113,7 +116,7 @@ export class SingleInstanceLock {
    */
   async acquire(): Promise<void> {
     if (this.held) return;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt++) {
       try {
         const handle = await this.fs.open(this.path, "wx");
         try {

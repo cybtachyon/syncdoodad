@@ -24,7 +24,7 @@
  */
 import { Mutex } from "../core/lock.js";
 import { InvalidArgumentError } from "../core/errors.js";
-import { SystemClock, type Clock } from "../core/time.js";
+import { DEFAULT_POLL_INTERVAL_MS, SystemClock, type Clock } from "../core/time.js";
 import {
   SyncthingClient,
   type GetEventsResult,
@@ -64,6 +64,12 @@ export type SupervisorErrorHandler = (
 ) => void;
 
 export type SnapshotFn = (path: string, maxBackups: number) => Promise<string | undefined>;
+
+/** Default `getEvents` long-poll timeout for the event poll loop.
+ * Deliberately shorter than the client's own default (30 s): the loop
+ * re-polls on {@link DEFAULT_POLL_INTERVAL_MS} and should not park
+ * behind one long poll. */
+export const DEFAULT_EVENT_POLL_TIMEOUT_SEC = 5;
 
 export interface SupervisorOptions {
   plugins: SyncPlugin[];
@@ -130,10 +136,10 @@ export class Supervisor {
     this.plugins = [...options.plugins];
     this.syncthing = options.syncthing;
     this.clock = options.clock ?? new SystemClock();
-    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 1000);
+    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
     this.exitDebounceMs = options.exitDebounceMs;
-    this.eventPollIntervalMs = Math.max(1, options.eventPollIntervalMs ?? 1000);
-    this.eventPollTimeoutSec = Math.max(0, options.eventPollTimeoutSec ?? 5);
+    this.eventPollIntervalMs = Math.max(1, options.eventPollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+    this.eventPollTimeoutSec = Math.max(0, options.eventPollTimeoutSec ?? DEFAULT_EVENT_POLL_TIMEOUT_SEC);
     this.maxBackups = Math.max(0, options.maxBackups ?? DEFAULT_MAX_BACKUPS);
     this.snapshotFn =
       options.snapshotFn ??

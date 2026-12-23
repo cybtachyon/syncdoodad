@@ -155,4 +155,63 @@ describe("debounce", () => {
     await debounced.flush();
     assert.equal(count, 0);
   });
+
+  it("routes timer-path rejections to onError instead of leaving them unhandled", async () => {
+    const clock = new FakeClock();
+    const failure = new Error("boom");
+    const errors: unknown[] = [];
+    let calls = 0;
+    const debounced = debounce(
+      async () => {
+        calls++;
+        throw failure;
+      },
+      100,
+      clock,
+      (error) => {
+        errors.push(error);
+      },
+    );
+    debounced();
+    clock.advance(100);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(calls, 1);
+    assert.deepEqual(errors, [failure]);
+    assert.equal(debounced.pending(), false);
+  });
+
+  it("still rejects from flush() so awaiters see explicit-path failures", async () => {
+    const clock = new FakeClock();
+    const failure = new Error("boom");
+    const debounced = debounce(async () => {
+      throw failure;
+    }, 100, clock);
+    debounced();
+    await assert.rejects(() => debounced.flush(), (error: unknown) => error === failure);
+  });
+
+  it("keeps working after a timer-path failure", async () => {
+    const clock = new FakeClock();
+    let shouldFail = true;
+    const calls: number[] = [];
+    const debounced = debounce(
+      async (n: number) => {
+        if (shouldFail) throw new Error("boom");
+        calls.push(n);
+      },
+      100,
+      clock,
+      () => {},
+    );
+    debounced(1);
+    clock.advance(100);
+    await Promise.resolve();
+    await Promise.resolve();
+    shouldFail = false;
+    debounced(2);
+    clock.advance(100);
+    await Promise.resolve();
+    assert.deepEqual(calls, [2]);
+  });
 });

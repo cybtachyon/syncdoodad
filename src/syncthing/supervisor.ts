@@ -44,6 +44,13 @@ import { SyncthingConfigError, SyncthingError } from "./errors.js";
 
 const execFileAsync = promisify(execFile);
 
+/** Poll interval while waiting for `config.xml` / REST health. */
+const DEFAULT_POLL_INTERVAL_MS = 100;
+/** Give up starting the sidecar after this long. */
+const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
+/** Wait for exit after each kill attempt in `stop()`. */
+const DEFAULT_KILL_TIMEOUT_MS = 5_000;
+
 /** Minimal child-process surface the supervisor uses. */
 export interface SpawnerChild {
   pid?: number;
@@ -125,9 +132,9 @@ export class SyncthingSupervisor {
     this.fetchImpl = options.fetchImpl;
     this.clock = options.clock ?? new SystemClock();
     this.platform = options.platform ?? process.platform;
-    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? 100);
-    this.startupTimeoutMs = Math.max(0, options.startupTimeoutMs ?? 15_000);
-    this.killTimeoutMs = Math.max(0, options.killTimeoutMs ?? 5_000);
+    this.pollIntervalMs = Math.max(1, options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+    this.startupTimeoutMs = Math.max(0, options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS);
+    this.killTimeoutMs = Math.max(0, options.killTimeoutMs ?? DEFAULT_KILL_TIMEOUT_MS);
     this.treeKill = options.treeKill ?? defaultTreeKill;
     this.processGroupKill = options.processGroupKill ?? defaultProcessGroupKill;
   }
@@ -265,8 +272,7 @@ export class SyncthingSupervisor {
 
   private async waitForConfig(): Promise<ParsedSyncthingConfig> {
     const configPath = join(this.getHomeDir(), "config.xml");
-    const deadline = this.clock.now() + this.startupTimeoutMs;
-    for (;;) {
+    return this.waitFor(`Timed out after ${this.startupTimeoutMs} ms waiting for ${configPath}`, async () => {
       if (this.exitInfo !== undefined) {
         throw new SyncthingError(
           `Syncthing exited before writing config.xml (code=${String(this.exitInfo.code)}, signal=${String(this.exitInfo.signal)})`,
@@ -286,35 +292,54 @@ export class SyncthingSupervisor {
         }
         // Missing file yet — Syncthing is still booting.
       }
+      return undefined;
+    });
+  }
+
+  private async waitHealthy(client: SyncthingClient): Promise<void> {
+    await this.waitFor(
+      `Timed out after ${this.startupTimeoutMs} ms waiting for Syncthing health check`,
+      async () => {
+        if (this.exitInfo !== undefined) {
+          throw new SyncthingError(
+            `Syncthing exited during health check (code=${String(this.exitInfo.code)}, signal=${String(this.exitInfo.signal)})`,
+          );
+        }
+        try {
+          await client.getSystemStatus();
+          return true;
+        } catch {
+          // Not accepting REST yet — retry until the deadline.
+        }
+        return undefined;
+      },
+    );
+  }
+
+  /**
+   * Poll `attempt` (which returns `undefined` while not ready, throws
+   * on fatal errors, and returns a value when ready) until it succeeds
+   * or `startupTimeoutMs` elapses. Shared by `waitForConfig` and
+   * `waitHealthy`, which differ only in the probe and timeout message.
+   */
+  private async waitFor<T>(timeoutMessage: string, attempt: () => Promise<T | undefined>): Promise<T> {
+    const deadline = this.clock.now() + this.startupTimeoutMs;
+    for (;;) {
+      const result = await attempt();
+      if (result !== undefined) return result;
       if (this.clock.now() >= deadline) {
-        throw new SyncthingError(
-          `Timed out after ${this.startupTimeoutMs} ms waiting for ${configPath}`,
-        );
+        throw new SyncthingError(timeoutMessage);
       }
       await this.clock.sleep(this.pollIntervalMs);
     }
   }
 
-  private async waitHealthy(client: SyncthingClient): Promise<void> {
-    const deadline = this.clock.now() + this.startupTimeoutMs;
-    for (;;) {
-      if (this.exitInfo !== undefined) {
-        throw new SyncthingError(
-          `Syncthing exited during health check (code=${String(this.exitInfo.code)}, signal=${String(this.exitInfo.signal)})`,
-        );
-      }
-      try {
-        await client.getSystemStatus();
-        return;
-      } catch {
-        // Not accepting REST yet — retry until the deadline.
-      }
-      if (this.clock.now() >= deadline) {
-        throw new SyncthingError(
-          `Timed out after ${this.startupTimeoutMs} ms waiting for Syncthing health check`,
-        );
-      }
-      await this.clock.sleep(this.pollIntervalMs);
+  /** Best-effort direct `child.kill()`; the exit listener settles state. */
+  private killChildDirectly(child: SpawnerChild, signal?: string): void {
+    try {
+      child.kill(signal);
+    } catch {
+      // Child already gone.
     }
   }
 
@@ -329,11 +354,7 @@ export class SyncthingSupervisor {
         // Fall through to child.kill().
       }
       if (this.exitInfo === undefined) {
-        try {
-          child.kill();
-        } catch {
-          // Child already gone — the exit listener settles the state.
-        }
+        this.killChildDirectly(child);
       }
     } else {
       if (typeof child.pid === "number") {
@@ -344,11 +365,7 @@ export class SyncthingSupervisor {
         }
       }
       if (this.exitInfo === undefined) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // Child already gone.
-        }
+        this.killChildDirectly(child, "SIGKILL");
       }
     }
   }

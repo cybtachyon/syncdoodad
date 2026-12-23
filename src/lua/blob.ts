@@ -75,7 +75,6 @@ export function extractKeys(
 }
 
 interface IgnorePattern {
-  raw: string;
   segments: string[];
 }
 
@@ -89,7 +88,7 @@ function parseIgnorePatterns(ignoreKeyPaths: readonly string[]): IgnorePattern[]
     if (segments.some((segment) => segment === "")) {
       throw new InvalidArgumentError(`ignore key path '${raw}' has an empty segment`);
     }
-    patterns.push({ raw, segments });
+    patterns.push({ segments });
   }
   return patterns;
 }
@@ -105,6 +104,41 @@ function matchesIgnore(patterns: readonly IgnorePattern[], path: readonly string
 
 function keyToSegment(key: LuaKey): string {
   return typeof key === "number" ? String(key) : key;
+}
+
+/**
+ * Merge one key present on the target side (incoming may be absent).
+ * Shared by {@link mergeTables} and the top-level loop in
+ * {@link patchKeys}: ignored paths keep the local value (recorded in
+ * `preserved`), tables merge recursively, a `nil` incoming value
+ * keeps the local value, and any other incoming value wins.
+ */
+function mergeSharedValue(
+  targetValue: LuaValue,
+  incomingValue: LuaValue | undefined,
+  childPath: string[],
+  patterns: readonly IgnorePattern[],
+  preserved: string[],
+  seenPreserved: Set<string>,
+): LuaValue {
+  if (incomingValue === undefined) {
+    return cloneLuaValue(targetValue);
+  }
+  if (matchesIgnore(patterns, childPath)) {
+    const concrete = childPath.join(".");
+    if (!seenPreserved.has(concrete)) {
+      seenPreserved.add(concrete);
+      preserved.push(concrete);
+    }
+    return cloneLuaValue(targetValue);
+  }
+  if (isLuaTable(targetValue) && isLuaTable(incomingValue)) {
+    return mergeTables(targetValue, incomingValue, childPath, patterns, preserved, seenPreserved);
+  }
+  if (incomingValue === null) {
+    return cloneLuaValue(targetValue);
+  }
+  return cloneLuaValue(incomingValue);
 }
 
 /**
@@ -131,27 +165,10 @@ function mergeTables(
 
   for (const [key, targetValue] of target.entries) {
     const childPath = [...path, keyToSegment(key)];
-    const incomingValue = lookupIncoming(key);
-    if (incomingValue === undefined) {
-      result.entries.push([key, cloneLuaValue(targetValue)]);
-      continue;
-    }
-    if (matchesIgnore(patterns, childPath)) {
-      const concrete = childPath.join(".");
-      if (!seenPreserved.has(concrete)) {
-        seenPreserved.add(concrete);
-        preserved.push(concrete);
-      }
-      result.entries.push([key, cloneLuaValue(targetValue)]);
-      continue;
-    }
-    if (isLuaTable(targetValue) && isLuaTable(incomingValue)) {
-      result.entries.push([key, mergeTables(targetValue, incomingValue, childPath, patterns, preserved, seenPreserved)]);
-    } else if (incomingValue === null) {
-      result.entries.push([key, cloneLuaValue(targetValue)]);
-    } else {
-      result.entries.push([key, cloneLuaValue(incomingValue)]);
-    }
+    result.entries.push([
+      key,
+      mergeSharedValue(targetValue, lookupIncoming(key), childPath, patterns, preserved, seenPreserved),
+    ]);
   }
 
   const targetKeys = new Set<string>();
@@ -207,28 +224,17 @@ export function patchKeys(
     const incomingValue = Object.prototype.hasOwnProperty.call(blob.variables, assignment.name)
       ? blob.variables[assignment.name]
       : undefined;
-    if (incomingValue === undefined) {
-      merged.variables.push({ name: assignment.name, value: cloneLuaValue(assignment.value) });
-      continue;
-    }
-    if (matchesIgnore(patterns, [assignment.name])) {
-      if (!seenPreserved.has(assignment.name)) {
-        seenPreserved.add(assignment.name);
-        preserved.push(assignment.name);
-      }
-      merged.variables.push({ name: assignment.name, value: cloneLuaValue(assignment.value) });
-      continue;
-    }
-    if (isLuaTable(assignment.value) && isLuaTable(incomingValue)) {
-      merged.variables.push({
-        name: assignment.name,
-        value: mergeTables(assignment.value, incomingValue, [assignment.name], patterns, preserved, seenPreserved),
-      });
-    } else if (incomingValue === null) {
-      merged.variables.push({ name: assignment.name, value: cloneLuaValue(assignment.value) });
-    } else {
-      merged.variables.push({ name: assignment.name, value: cloneLuaValue(incomingValue) });
-    }
+    merged.variables.push({
+      name: assignment.name,
+      value: mergeSharedValue(
+        assignment.value,
+        incomingValue,
+        [assignment.name],
+        patterns,
+        preserved,
+        seenPreserved,
+      ),
+    });
   }
 
   for (const [name, incomingValue] of Object.entries(blob.variables)) {

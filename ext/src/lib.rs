@@ -44,5 +44,6 @@ pub use lua::{
 pub use machine::{
     hex_encode, host_name, machine_context, machine_context_with, machine_id, machine_id_from_env,
     node_arch, node_platform, sha256_digest, sha256_hex, MachineInfo, PrimaryResolution,
+    MACHINE_ID_HEX_LENGTH,
 };
 pub use saves::{atomic_write_file, is_within, resolve_within, JailedFs, RootRegistry, SavesError};

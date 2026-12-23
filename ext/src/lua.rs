@@ -1577,6 +1577,48 @@ fn lookup_incoming<'a>(table: &'a LuaTable, key: &LuaKey) -> Option<&'a LuaValue
     table_get(table, key)
 }
 
+/// Merge one key present on the target side (incoming may be absent).
+/// Shared by `merge_tables` and the top-level loop in `patch_keys`:
+/// ignored paths keep the local value (recorded in `preserved`),
+/// tables merge recursively, a `nil` incoming value keeps the local
+/// value, and any other incoming value wins.
+#[allow(clippy::too_many_arguments)]
+fn merge_shared_value(
+    target_value: &LuaValue,
+    incoming_value: Option<&LuaValue>,
+    child_path: &[String],
+    patterns: &[IgnorePattern],
+    preserved: &mut Vec<String>,
+    seen_preserved: &mut HashSet<String>,
+) -> LuaValue {
+    let Some(incoming_value) = incoming_value else {
+        return clone_value(target_value);
+    };
+    if matches_ignore(patterns, child_path) {
+        let concrete = child_path.join(".");
+        if seen_preserved.insert(concrete.clone()) {
+            preserved.push(concrete);
+        }
+        return clone_value(target_value);
+    }
+    if let (LuaValue::Table(target_table), LuaValue::Table(incoming_table)) =
+        (target_value, incoming_value)
+    {
+        return LuaValue::Table(merge_tables(
+            target_table,
+            incoming_table,
+            child_path,
+            patterns,
+            preserved,
+            seen_preserved,
+        ));
+    }
+    if matches!(incoming_value, LuaValue::Nil) {
+        return clone_value(target_value);
+    }
+    clone_value(incoming_value)
+}
+
 fn has_key(table: &LuaTable, key: &LuaKey) -> bool {
     table.entries.iter().any(|(entry_key, _)| entry_key == key)
 }
@@ -1596,45 +1638,17 @@ fn merge_tables(
     for (key, target_value) in &target.entries {
         let mut child_path = path.to_vec();
         child_path.push(key_to_segment(key));
-        let Some(incoming_value) = lookup_incoming(incoming, key) else {
-            result
-                .entries
-                .push((key.clone(), clone_value(target_value)));
-            continue;
-        };
-        if matches_ignore(patterns, &child_path) {
-            let concrete = child_path.join(".");
-            if seen_preserved.insert(concrete.clone()) {
-                preserved.push(concrete);
-            }
-            result
-                .entries
-                .push((key.clone(), clone_value(target_value)));
-            continue;
-        }
-        if let (LuaValue::Table(target_table), LuaValue::Table(incoming_table)) =
-            (target_value, incoming_value)
-        {
-            result.entries.push((
-                key.clone(),
-                LuaValue::Table(merge_tables(
-                    target_table,
-                    incoming_table,
-                    &child_path,
-                    patterns,
-                    preserved,
-                    seen_preserved,
-                )),
-            ));
-        } else if matches!(incoming_value, LuaValue::Nil) {
-            result
-                .entries
-                .push((key.clone(), clone_value(target_value)));
-        } else {
-            result
-                .entries
-                .push((key.clone(), clone_value(incoming_value)));
-        }
+        result.entries.push((
+            key.clone(),
+            merge_shared_value(
+                target_value,
+                lookup_incoming(incoming, key),
+                &child_path,
+                patterns,
+                preserved,
+                seen_preserved,
+            ),
+        ));
     }
     for (key, incoming_value) in &incoming.entries {
         if has_key(target, key) || matches!(incoming_value, LuaValue::Nil) {
@@ -1687,48 +1701,17 @@ pub fn patch_keys(
     let mut seen_preserved: HashSet<String> = HashSet::new();
 
     for assignment in &target.variables {
-        let Some(incoming_value) = blob.get(&assignment.name) else {
-            merged.variables.push(LuaAssignment {
-                name: assignment.name.clone(),
-                value: clone_value(&assignment.value),
-            });
-            continue;
-        };
-        if matches_ignore(&patterns, std::slice::from_ref(&assignment.name)) {
-            if seen_preserved.insert(assignment.name.clone()) {
-                preserved.push(assignment.name.clone());
-            }
-            merged.variables.push(LuaAssignment {
-                name: assignment.name.clone(),
-                value: clone_value(&assignment.value),
-            });
-            continue;
-        }
-        if let (LuaValue::Table(target_table), LuaValue::Table(incoming_table)) =
-            (&assignment.value, incoming_value)
-        {
-            merged.variables.push(LuaAssignment {
-                name: assignment.name.clone(),
-                value: LuaValue::Table(merge_tables(
-                    target_table,
-                    incoming_table,
-                    std::slice::from_ref(&assignment.name),
-                    &patterns,
-                    &mut preserved,
-                    &mut seen_preserved,
-                )),
-            });
-        } else if matches!(incoming_value, LuaValue::Nil) {
-            merged.variables.push(LuaAssignment {
-                name: assignment.name.clone(),
-                value: clone_value(&assignment.value),
-            });
-        } else {
-            merged.variables.push(LuaAssignment {
-                name: assignment.name.clone(),
-                value: clone_value(incoming_value),
-            });
-        }
+        merged.variables.push(LuaAssignment {
+            name: assignment.name.clone(),
+            value: merge_shared_value(
+                &assignment.value,
+                blob.get(&assignment.name),
+                std::slice::from_ref(&assignment.name),
+                &patterns,
+                &mut preserved,
+                &mut seen_preserved,
+            ),
+        });
     }
 
     for (name, incoming_value) in &blob.variables {
