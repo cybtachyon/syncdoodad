@@ -1,6 +1,6 @@
 /**
  * Shared combinatorial versioning for the `nsh package` release scripts
- * (`package-windows.ts`, and `package-linux.ts`).
+ * (`package-windows.ts`, `package-linux.ts`, and `package-macos.ts`).
  *
  * Major/minor come from `dist/release.json` (written by
  * `scripts/generate.ts` from `package.json`); the patch is the commit
@@ -120,13 +120,27 @@ export async function readMajorMinor(rootDir: string): Promise<{ major: number; 
   return parseReleaseVersion(requireStringField(releaseJson, "dist/release.json", "version"));
 }
 
-/** App `name` + `id` from `nsh.json` (the identity both packagers read). */
-export async function readAppIdentity(rootDir: string): Promise<{ name: string; id: string }> {
+/** Whether a parsed `nsh.json` names a non-empty top-level `icon`. */
+export function hasIconField(nshJson: Record<string, unknown>): boolean {
+  return typeof nshJson["icon"] === "string" && nshJson["icon"] !== "";
+}
+
+/**
+ * App `name` + `id` from `nsh.json` (the identity the packagers read),
+ * plus whether it names an `icon` — computed from the same single
+ * `nsh.json` read so callers never re-read the file for the icon check.
+ */
+export async function readAppIdentity(rootDir: string): Promise<{
+  name: string;
+  id: string;
+  hasIcon: boolean;
+}> {
   const path = join(rootDir, "nsh.json");
   const nshJson = await readJsonObject(path, "nsh.json", " at the repository root");
   return {
     name: requireStringField(nshJson, "nsh.json", "name"),
     id: requireStringField(nshJson, "nsh.json", "id"),
+    hasIcon: hasIconField(nshJson),
   };
 }
 

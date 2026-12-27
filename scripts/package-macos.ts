@@ -52,15 +52,17 @@
  * Run standalone: `pnpm run tsx -- scripts/package-macos.ts [--arch arm64|x86_64|universal] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--sign IDENTITY] [--keep-nsh-out]`
  */
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { writeSha256sums } from "./build-release.js";
 import { forEachFlag } from "./cli-args.js";
 import { defaultCommandRunner, runChecked, type CommandRunner } from "./command-runner.js";
 import { defaultGitRunner } from "./generate.js";
+import { collectRelativeFiles } from "./relative-files.js";
 import {
   derivePackageVersion,
+  hasIconField,
   readAppIdentity,
   readJsonObject,
   type GitRunner,
@@ -280,7 +282,7 @@ export function validateInfoPlist(xmlText: string, expected: InfoPlistExpectatio
 /** Whether `nsh.json` names a top-level `icon` (drives the `AppIcon.icns` check). */
 export async function nshJsonHasIcon(rootDir: string): Promise<boolean> {
   const nshJson = await readJsonObject(join(rootDir, "nsh.json"), "nsh.json", " at the repository root");
-  return typeof nshJson["icon"] === "string" && (nshJson["icon"] as string) !== "";
+  return hasIconField(nshJson);
 }
 
 /* ------------------------------------------------------------------ */
@@ -320,27 +322,81 @@ export interface PackageMacosResult {
   hasIcon: boolean;
 }
 
-/** Recursively collect file paths under `dir`, as `/`-separated relative paths. */
-async function collectRelativeFiles(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  const walk = async (current: string): Promise<void> => {
-    let dirents;
-    try {
-      dirents = await readdir(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const dirent of dirents) {
-      const full = join(current, dirent.name);
-      if (dirent.isDirectory()) {
-        await walk(full);
-      } else if (dirent.isFile()) {
-        found.push(relative(dir, full).split(sep).join("/"));
-      }
-    }
-  };
-  await walk(dir);
-  return found;
+/**
+ * Run `nsh package --target macos` into `nshOutDir` (the entry
+ * defaults from `nsh.json`; a positional entry override is forwarded
+ * last, and `--sign` is forwarded only when given).
+ */
+function runNshPackage(
+  run: CommandRunner,
+  options: {
+    nshOutDir: string;
+    rootDir: string;
+    arch: PackageMacosArch;
+    version: string;
+    build: number;
+    sign?: string;
+    entry?: string;
+  },
+): void {
+  runChecked(
+    run,
+    "nsh",
+    [
+      "package",
+      "--target",
+      "macos",
+      "-o",
+      options.nshOutDir,
+      "--arch",
+      options.arch,
+      "--app-version",
+      options.version,
+      "--build",
+      String(options.build),
+      ...(options.sign !== undefined ? ["--sign", options.sign] : []),
+      ...(options.entry !== undefined ? [options.entry] : []),
+    ],
+    options.rootDir,
+  );
+}
+
+/**
+ * Validate the `.app` in `nshOutDir` before publishing anything:
+ * required entries, then `Info.plist` identity/version/build against
+ * the derived values.
+ */
+async function validateMacosBundle(
+  nshOutDir: string,
+  appName: string,
+  hasIcon: boolean,
+  expected: InfoPlistExpectation,
+): Promise<void> {
+  validateAppEntries(await collectRelativeFiles(nshOutDir), appName, hasIcon);
+  validateInfoPlist(
+    await readFile(join(nshOutDir, `${appName}.app`, "Contents", "Info.plist"), "utf8"),
+    expected,
+  );
+}
+
+/**
+ * Archive the validated `.app` from `nshOutDir` with `ditto` (so the
+ * zip contains `<Name>.app` at its root) and write `SHA256SUMS`.
+ * Stale same-arch zips are cleaned first so `writeSha256sums` cannot
+ * retain an old version.
+ */
+async function publishMacosZip(
+  run: CommandRunner,
+  nshOutDir: string,
+  outDir: string,
+  version: string,
+  arch: PackageMacosArch,
+  appName: string,
+): Promise<{ zipPath: string; sha256sumsPath: string }> {
+  await cleanStaleMacosArtifacts(outDir, arch);
+  const zipPath = macosArtifactPath(outDir, version, arch);
+  runChecked(run, "ditto", ["-c", "-k", "--keepParent", `${appName}.app`, zipPath], nshOutDir);
+  return { zipPath, sha256sumsPath: await writeSha256sums(outDir, [zipPath]) };
 }
 
 /**
@@ -368,8 +424,7 @@ export async function packageMacos(
   const nshOutDir = resolve(rootDir, options.nshOut ?? DEFAULT_NSH_OUT);
 
   const { major, minor, patch, version, build } = await derivePackageVersion(rootDir, gitRun);
-  const { name: appName, id: appId } = await readAppIdentity(rootDir);
-  const hasIcon = await nshJsonHasIcon(rootDir);
+  const { name: appName, id: appId, hasIcon } = await readAppIdentity(rootDir);
 
   // Start from a clean nsh-out so stale artifacts from a previous run
   // can never mask a failure or be picked up as fresh output.
@@ -377,42 +432,17 @@ export async function packageMacos(
   await mkdir(nshOutDir, { recursive: true });
   await mkdir(outDir, { recursive: true });
 
-  runChecked(
-    run,
-    "nsh",
-    [
-      "package",
-      "--target",
-      "macos",
-      "-o",
-      nshOutDir,
-      "--arch",
-      arch,
-      "--app-version",
-      version,
-      "--build",
-      String(build),
-      ...(options.sign !== undefined ? ["--sign", options.sign] : []),
-      ...(options.entry !== undefined ? [options.entry] : []),
-    ],
+  runNshPackage(run, {
+    nshOutDir,
     rootDir,
-  );
-
-  // Validate the .app before publishing anything: required entries,
-  // then Info.plist identity/version/build against the derived values.
-  validateAppEntries(await collectRelativeFiles(nshOutDir), appName, hasIcon);
-  validateInfoPlist(
-    await readFile(join(nshOutDir, `${appName}.app`, "Contents", "Info.plist"), "utf8"),
-    { appId, version, build },
-  );
-
-  // Clean stale same-arch zips first (so writeSha256sums cannot retain
-  // an old version), then archive from the nsh-out dir so the zip
-  // contains `<Name>.app` at its root.
-  await cleanStaleMacosArtifacts(outDir, arch);
-  const zipPath = macosArtifactPath(outDir, version, arch);
-  runChecked(run, "ditto", ["-c", "-k", "--keepParent", `${appName}.app`, zipPath], nshOutDir);
-  const sha256sumsPath = await writeSha256sums(outDir, [zipPath]);
+    arch,
+    version,
+    build,
+    ...(options.sign !== undefined ? { sign: options.sign } : {}),
+    ...(options.entry !== undefined ? { entry: options.entry } : {}),
+  });
+  await validateMacosBundle(nshOutDir, appName, hasIcon, { appId, version, build });
+  const { zipPath, sha256sumsPath } = await publishMacosZip(run, nshOutDir, outDir, version, arch, appName);
 
   if (options.keepNshOut !== true) {
     await rm(nshOutDir, { recursive: true, force: true });

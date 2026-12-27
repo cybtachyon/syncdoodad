@@ -57,7 +57,7 @@
  * Run standalone: `pnpm run tsx -- scripts/package-linux.ts [--arch x86_64|aarch64] [--formats tar.gz,appimage,flatpak,deb,rpm,arch] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--keep-nsh-out]`
  */
 import { cp, mkdir, readdir, rm } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { archPackageFileName, buildArchPackage } from "./arch-package.js";
@@ -65,6 +65,7 @@ import { writeSha256sums } from "./build-release.js";
 import { forEachFlag } from "./cli-args.js";
 import { defaultCommandRunner, runChecked, type CommandRunner } from "./command-runner.js";
 import { defaultGitRunner } from "./generate.js";
+import { collectRelativeFiles } from "./relative-files.js";
 import {
   derivePackageVersion,
   readAppIdentity,
@@ -293,29 +294,6 @@ export function findSingleArtifactByExtension(
     );
   }
   return matches[0] as string;
-}
-
-/** Recursively collect file paths under `dir`, as `/`-separated relative paths. */
-async function collectRelativeFiles(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  const walk = async (current: string): Promise<void> => {
-    let dirents;
-    try {
-      dirents = await readdir(current, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const dirent of dirents) {
-      const full = join(current, dirent.name);
-      if (dirent.isDirectory()) {
-        await walk(full);
-      } else if (dirent.isFile()) {
-        found.push(relative(dir, full).split(sep).join("/"));
-      }
-    }
-  };
-  await walk(dir);
-  return found;
 }
 
 /**

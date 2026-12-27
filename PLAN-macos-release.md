@@ -73,7 +73,7 @@ script for it.
 
  - [x] [TASK-003-package-macos-script](./docs/PLAN-macos-release-TASK-003-package-macos-script.md)
  - [x] [TASK-004-package-macos-tests](./docs/PLAN-macos-release-TASK-004-package-macos-tests.md)
- - [ ] [TASK-005-refactor-packaging](./docs/PLAN-macos-release-TASK-005-refactor-packaging.md)
+ - [x] [TASK-005-refactor-packaging](./docs/PLAN-macos-release-TASK-005-refactor-packaging.md)
 
 ### Phase 3 — CI and documentation
 
