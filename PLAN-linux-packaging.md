@@ -65,7 +65,7 @@ Answers recorded below after the questionnaire.
 ### Phase 1 — Metadata & shared versioning
 
 - [x] [TASK-001-nshjson-store-metadata](./docs/PLAN-linux-packaging-TASK-001-nshjson-store-metadata.md)
-- [ ] [TASK-002-shared-versioning](./docs/PLAN-linux-packaging-TASK-002-shared-versioning.md)
+- [x] [TASK-002-shared-versioning](./docs/PLAN-linux-packaging-TASK-002-shared-versioning.md)
 
 ### Phase 2 — Linux packaging scripts
 
