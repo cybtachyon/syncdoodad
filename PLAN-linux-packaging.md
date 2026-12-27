@@ -70,7 +70,7 @@ Answers recorded below after the questionnaire.
 ### Phase 2 — Linux packaging scripts
 
 - [x] [TASK-003-package-linux-core](./docs/PLAN-linux-packaging-TASK-003-package-linux-core.md)
-- [ ] [TASK-004-arch-pkg-tar-zst](./docs/PLAN-linux-packaging-TASK-004-arch-pkg-tar-zst.md)
+- [x] [TASK-004-arch-pkg-tar-zst](./docs/PLAN-linux-packaging-TASK-004-arch-pkg-tar-zst.md)
 - [ ] [TASK-005-linux-tests](./docs/PLAN-linux-packaging-TASK-005-linux-tests.md)
 
 ### Phase 3 — CI & refactor review

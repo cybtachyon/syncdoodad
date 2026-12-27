@@ -20,6 +20,13 @@
  *   `syncdoodad-<version>-1.<arch>.rpm` — NSH's native names, published
  *   exactly as written (discovered by extension in the per-format `-o`
  *   dir), not renamed to the canonical `syncdoodad-*-linux-*` form.
+ * - `syncdoodad-<version>-1-<arch>.pkg.tar.zst` — built by
+ *   `scripts/arch-package.ts` from the base output (NSH has no
+ *   `--format arch`): `usr/lib/<id>/` layout with a `/usr/bin`
+ *   symlink, desktop entry / icon / metainfo under `usr/share/`,
+ *   and `.PKGINFO` depending on `gtk4` + `webkitgtk-6.0`. The base
+ *   `-o` dir is kept until this is built, even when `tar.gz` itself
+ *   is not published.
  * - `release/SHA256SUMS`, written once over every published artifact
  *   via the shared `writeSha256sums` helper from `build-release.ts`.
  *
@@ -36,23 +43,25 @@
  * `((major * 100) + minor) * 10000 + patch` (patch must be < 10000).
  * Derivation lives in `scripts/versioning.ts` (TASK-002).
  *
- * The `arch` format (`*.pkg.tar.zst`) is accepted by `--formats` but is
- * a stub until TASK-004: requesting it throws
- * `arch format not yet implemented (TASK-004)`. It is deliberately not
- * part of the default format set yet.
+ * The `arch` format is built locally by `scripts/arch-package.ts`
+ * (TASK-004) from the base output, so it needs no extra tooling
+ * beyond Node's `zstd`. Requesting `arch` without `tar.gz` still
+ * runs the base `nsh package` once to obtain the base output; the
+ * intermediate `.tar.gz` is then not published.
  *
  * Prerequisites: Linux host, `nsh` CLI on PATH, git, and
  * `dist/release.json` (run `scripts/generate.ts` first). AppImage
  * additionally needs `appimagetool` (`NSH_APPIMAGETOOL`); Flatpak needs
  * `flatpak-builder` (see above). Artifacts are unsigned.
  *
- * Run standalone: `pnpm run tsx -- scripts/package-linux.ts [--arch x86_64|aarch64] [--formats tar.gz,appimage,flatpak,deb,rpm] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--keep-nsh-out]`
+ * Run standalone: `pnpm run tsx -- scripts/package-linux.ts [--arch x86_64|aarch64] [--formats tar.gz,appimage,flatpak,deb,rpm,arch] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--keep-nsh-out]`
  */
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { archPackageFileName, buildArchPackage } from "./arch-package.js";
 import { writeSha256sums } from "./build-release.js";
 import { forEachFlag } from "./cli-args.js";
 import { defaultGitRunner } from "./generate.js";
@@ -85,23 +94,21 @@ export function defaultPackageLinuxArch(): PackageLinuxArch {
   throw new Error(`unsupported host architecture: ${process.arch} (use --arch x86_64|aarch64)`);
 }
 
-/** Formats `nsh package --target linux` (plus the TASK-004 stub) can emit. */
+/** Formats `nsh package --target linux` can emit, plus the local Arch builder. */
 export type PackageLinuxFormat = "tar.gz" | "appimage" | "flatpak" | "deb" | "rpm" | "arch";
 
-/** Formats accepted by `--formats` before TASK-004 lands the Arch builder. */
+/** Default `--formats` set: every NSH format plus the Arch builder (TASK-004). */
 export const DEFAULT_PACKAGE_LINUX_FORMATS: readonly PackageLinuxFormat[] = [
   "tar.gz",
   "appimage",
   "flatpak",
   "deb",
   "rpm",
-];
-
-/** Formats accepted by `--formats` once TASK-004 exists (default then). */
-export const ALL_PACKAGE_LINUX_FORMATS: readonly PackageLinuxFormat[] = [
-  ...DEFAULT_PACKAGE_LINUX_FORMATS,
   "arch",
 ];
+
+/** All formats accepted by `--formats` (identical to the default set since TASK-004). */
+export const ALL_PACKAGE_LINUX_FORMATS: readonly PackageLinuxFormat[] = [...DEFAULT_PACKAGE_LINUX_FORMATS];
 
 export function isPackageLinuxFormat(value: string): value is PackageLinuxFormat {
   return (ALL_PACKAGE_LINUX_FORMATS as readonly string[]).includes(value);
@@ -211,7 +218,7 @@ export function rpmArchFor(arch: PackageLinuxArch): PackageLinuxArch {
 /**
  * Canonical `release/` file name for one format/version/arch. deb and
  * RPM use NSH's native names (which `packageLinux` also publishes
- * as-written); `arch` uses the native pacman form TASK-004 will emit.
+ * as-written); `arch` uses the native pacman form from `arch-package.ts`.
  */
 export function canonicalArtifactFileName(
   format: PackageLinuxFormat,
@@ -428,15 +435,17 @@ function runChecked(run: CommandRunner, command: string, args: readonly string[]
  * Remove previous artifacts for `arch` from `outDir` so `writeSha256sums`
  * (which merges into an existing `SHA256SUMS`) cannot retain a stale
  * version. Recognises both naming families: canonical
- * `syncdoodad-*-linux-<arch>.*` (including `.pkg.tar.zst`) and NSH's
- * native deb (`syncdoodad_*_<amd64|arm64>.deb`) / RPM
- * (`syncdoodad-*-1.<arch>.rpm`) names. Other-arch artifacts stay.
+ * `syncdoodad-*-linux-<arch>.*` (including `.pkg.tar.zst`) and NSH's /
+ * the Arch builder's native deb (`syncdoodad_*_<amd64|arm64>.deb`),
+ * RPM (`syncdoodad-*-1.<arch>.rpm`) and pacman
+ * (`syncdoodad-*-1-<arch>.pkg.tar.zst`) names. Other-arch artifacts stay.
  */
 export async function cleanStaleLinuxArtifacts(outDir: string, arch: PackageLinuxArch): Promise<void> {
   const patterns = [
     new RegExp(`^syncdoodad-.+-linux-${arch}\\.(?:tar\\.gz|AppImage|flatpak|deb|rpm|pkg\\.tar\\.zst)$`),
     new RegExp(`^syncdoodad_.+_${debArchFor(arch)}\\.deb$`),
     new RegExp(`^syncdoodad-.+-\\d+\\.${rpmArchFor(arch)}\\.rpm$`),
+    new RegExp(`^syncdoodad-.+-\\d+-${arch}\\.pkg\\.tar\\.zst$`),
   ];
   let names: string[];
   try {
@@ -576,7 +585,7 @@ async function buildFormat(
  * produce the canonical `release/` artifacts plus `SHA256SUMS`.
  * Throws on any failure (non-Linux host, missing inputs, invalid base
  * output, zero/multiple artifacts, Flatpak without `flatpak-builder`,
- * or the `arch` stub).
+ * or an incomplete base output for the Arch builder).
  */
 export async function packageLinux(
   options: PackageLinuxOptions,
@@ -591,12 +600,6 @@ export async function packageLinux(
   const formats = [...(options.formats ?? DEFAULT_PACKAGE_LINUX_FORMATS)];
   if (formats.length === 0) {
     throw new Error("package-linux: no formats requested");
-  }
-  // TODO(TASK-004): `arch` is built from the base output by the Arch
-  // builder; until then it must fail loudly instead of silently
-  // succeeding with no artifact.
-  if (formats.includes("arch")) {
-    throw new Error("arch format not yet implemented (TASK-004)");
   }
 
   const run = deps.run ?? defaultCommandRunner;
@@ -616,11 +619,37 @@ export async function packageLinux(
   await mkdir(outDir, { recursive: true });
 
   const discovered: DiscoveredArtifact[] = [];
-  for (const format of formats) {
+  const baseFormatDir = join(nshOutDir, "linux-tar.gz");
+  let baseBuilt = false;
+  for (const format of formats.filter((candidate) => candidate !== "arch")) {
     const formatDir = join(nshOutDir, `linux-${format}`);
     discovered.push(
       await buildFormat(run, format, formatDir, rootDir, version, build, options.entry, outDir, arch, appName),
     );
+    if (format === "tar.gz") baseBuilt = true;
+  }
+  if (formats.includes("arch")) {
+    // Arch is derived from the base output, so it is built last and
+    // the base `-o` dir is kept until now. When `tar.gz` was not
+    // requested, run the base `nsh package` once just for this; its
+    // `.tar.gz` is not published.
+    if (!baseBuilt) {
+      await buildFormat(run, "tar.gz", baseFormatDir, rootDir, version, build, options.entry, outDir, arch, appName);
+    }
+    const stagedArchPath = join(nshOutDir, "linux-arch", archPackageFileName(version, arch));
+    await buildArchPackage({
+      nshDir: baseFormatDir,
+      appName,
+      id: appId,
+      version,
+      arch,
+      outPath: stagedArchPath,
+    });
+    discovered.push({
+      format: "arch",
+      sourcePath: stagedArchPath,
+      destinationPath: canonicalArtifactPath(outDir, "arch", version, arch),
+    });
   }
 
   // Publish only after every format succeeded: a Flatpak failure must
