@@ -443,7 +443,14 @@ async function collectEntries(dir: string, base: string): Promise<ArchiveEntry[]
   return entries;
 }
 
-async function writeSha256sums(outDir: string, archivePath: string): Promise<string> {
+/**
+ * Merge `artifactPaths` into `<outDir>/SHA256SUMS`: entries for artifacts
+ * still present on disk are kept, stale entries are dropped, and each new
+ * artifact is hashed by basename. Sorted output keeps rebuilds stable.
+ * Shared with `scripts/package-windows.ts`, which checksums two artifacts
+ * (zip + installer) per run.
+ */
+export async function writeSha256sums(outDir: string, artifactPaths: readonly string[]): Promise<string> {
   const sumsPath = join(outDir, "SHA256SUMS");
   const hashes = new Map<string, string>();
   try {
@@ -461,7 +468,9 @@ async function writeSha256sums(outDir: string, archivePath: string): Promise<str
   } catch {
     // No previous SHA256SUMS yet.
   }
-  hashes.set(archiveFileNameFromPath(archivePath), sha256Hex(await readFile(archivePath)));
+  for (const artifactPath of artifactPaths) {
+    hashes.set(archiveFileNameFromPath(artifactPath), sha256Hex(await readFile(artifactPath)));
+  }
   const text = [...hashes.entries()]
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([name, hash]) => `${hash}  ${name}\n`)
@@ -559,7 +568,7 @@ export async function buildRelease(options: BuildReleaseOptions): Promise<BuildR
   await mkdir(outDir, { recursive: true });
   const archivePath = join(outDir, archiveFileName(version, os, arch));
   await writeFile(archivePath, archiveBytes);
-  const sha256sumsPath = await writeSha256sums(outDir, archivePath);
+  const sha256sumsPath = await writeSha256sums(outDir, [archivePath]);
   if (options.keepStaging !== true) {
     await rm(stagingDir, { recursive: true, force: true });
   }

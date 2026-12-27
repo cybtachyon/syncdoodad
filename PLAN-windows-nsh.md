@@ -92,7 +92,7 @@ push) so future developers can power the workflow.
 
 ### Phase 1 — Windows packaging script
 
-- [ ] [TASK-001-package-windows-script](./docs/PLAN-windows-nsh-TASK-001-package-windows-script.md)
+- [x] [TASK-001-package-windows-script](./docs/PLAN-windows-nsh-TASK-001-package-windows-script.md)
 - [ ] [TASK-002-package-windows-tests](./docs/PLAN-windows-nsh-TASK-002-package-windows-tests.md)
 - [ ] [TASK-003-refactor-phase1](./docs/PLAN-windows-nsh-TASK-003-refactor-phase1.md)
 
