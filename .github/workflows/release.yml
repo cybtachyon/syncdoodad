@@ -68,17 +68,18 @@ jobs:
         with:
           version: "0.10.1"
 
+      # prek 0.6.2 (pinned in mise.toml), installed via uv's isolated
+      # tool install. uv is not preinstalled on GitHub runners, so
+      # set it up first.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Install prek
         shell: bash
         run: |
           set -euo pipefail
-          if command -v uv >/dev/null 2>&1; then
-            uv tool install --force "prek==0.6.2"
-            bin_dir="$(uv tool dir --bin)"
-          else
-            python -m pip install --user --upgrade "prek==0.6.2"
-            bin_dir="$(python -c "import sysconfig; print(sysconfig.get_path('scripts', scheme='user'))")"
-          fi
+          uv tool install --force "prek==0.6.2"
+          bin_dir="$(uv tool dir --bin)"
           echo "$bin_dir" >> "$GITHUB_PATH"
           export PATH="$bin_dir:$PATH"
           prek --version

@@ -15,7 +15,12 @@ function fixture(name: string): string {
 
 describe("parseConfigWtf / serializeConfigWtf", () => {
   it("round-trips the Config.wtf fixture exactly", () => {
-    const source = fixture("Config.wtf");
+    // Checkout-agnostic: Windows checkouts with core.autocrlf may
+    // materialize the fixture with CRLF, while serializeConfigWtf
+    // always emits LF. Normalize the fixture to LF first (CRLF
+    // handling itself is covered by the next test); the assertion
+    // stays strict after normalization.
+    const source = fixture("Config.wtf").replace(/\r\n?/g, "\n");
     assert.equal(serializeConfigWtf(parseConfigWtf(source)), source);
   });
 
