@@ -42,10 +42,11 @@ Not shipped in 0.1.0 (roadmap, not features):
 - Heroic Games Launcher integration.
 - Ed25519 `.nshpkg` signing — 0.1.0 releases are unsigned.
 - Syncthing bundling — off by default; the release requires Syncthing
-  on `PATH`. Bundling is opt-in at build time (`BUNDLE_SYNTCHING=1`)
-  and, when enabled, downloads the pinned Syncthing release
-  (default `v1.28.0`) and verifies its SHA-256 against upstream
-  before extracting.
+  on `PATH`. Bundling was only an option of the dropped headless
+  archive (`scripts/build-release.ts --bundle-syncthing` /
+  `BUNDLE_SYNTCHING=1`, which downloads the pinned Syncthing release
+  and verifies its SHA-256 before extracting); no release uses it and
+  no release artifact bundles Syncthing.
 - A live Rust `nshm:*` host binding — the Rust modules in `ext/` are
   implemented and tested as a standalone crate, but the
   feature-gated NSH binding is still an unverified stub. The shipped
@@ -106,27 +107,25 @@ Global flags: `--config <path>` (JSON: `wowDir`, `appData`,
 `syncthingPath`, `debounceMs`, `settings`), `--wow-dir`, `--app-data`,
 `--syncthing-path`, `--json`, `--verbose`.
 
-## Using a release archive
+## Using a release
 
-A release archive contains the compiled worker, not a desktop
-installer:
+Releases are Windows-only NSH native artifacts (see
+[What is in a release](#what-is-in-a-release) and
+[Releasing](#releasing)); there is no JS-bundle archive to extract:
 
-- `syncdoodad.mjs` — the single-file Node ESM worker bundle
-  (Node.js ≥ 22 required).
-- `plugins/wow/manifest.json` — the WoW plugin manifest.
-- `release.json`, `README.txt`, and `LICENSE` (MPL-2.0).
-- `syncthing/` — only in builds made with `BUNDLE_SYNTCHING=1`
-  (checksum-verified Syncthing binary); otherwise install Syncthing
-  yourself and put it on `PATH`.
-- `SHA256SUMS` sits next to the archive; verify with
-  `sha256sum -c SHA256SUMS` (or `Get-FileHash` on Windows) before
-  extracting.
+- `syncdoodad-<version>-windows-<arch>.zip` — the native app:
+  `Sync Doodad.exe` beside its `nsh/` bundle (`bundle.nshc`,
+  `app.json`). Unzip and run `Sync Doodad.exe`.
+- `syncdoodad-<version>-windows-<arch>-setup.exe` — the Inno Setup 6
+  installer (per-user, no admin rights). Run it to install.
+- `SHA256SUMS` — published alongside the zip/installer in the GitHub
+  Release. Verify with `sha256sum -c SHA256SUMS` (or `Get-FileHash`
+  on Windows) before installing.
 
-```powershell
-node syncdoodad.mjs --help
-node syncdoodad.mjs doctor
-node syncdoodad.mjs watch
-```
+Releases require Syncthing on `PATH`; it is not bundled. The
+headless scripts (`scripts/compile.ts` → `dist/syncdoodad.mjs`, and
+`scripts/build-release.ts`) are local-only development tools for the
+Quick Start above, not release artifacts.
 
 ## What is in a release
 
@@ -215,7 +214,8 @@ Windows) before publishing.
 
 What the workflow publishes: a `verify` job (`scripts/verify.ts
 --strict`), then per-arch Windows builds (`scripts/generate.ts`, Inno
-Setup 6 6.7.3, `scripts/package-windows.ts --arch x64|arm64`), then a
+Setup 6 pinned in `.github/workflows/release.yml`,
+`scripts/package-windows.ts --arch x64|arm64`), then a
 `publish` job only that verifies and merges every `SHA256SUMS` and
 creates the GitHub Release with the Windows x64 and arm64 zips and
 `-setup.exe` installers plus the merged `SHA256SUMS`. Artifacts are

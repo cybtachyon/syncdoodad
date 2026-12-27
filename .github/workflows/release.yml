@@ -13,7 +13,8 @@
 # Jobs:
 #   1. `verify`  -- ubuntu: full toolchain + `scripts/verify.ts --strict`.
 #   2. `build`   -- windows-latest (x64) + windows-11-arm (arm64):
-#      `scripts/generate.ts`, Inno Setup 6 6.7.3 (pinned), then
+#      `scripts/generate.ts`, Inno Setup 6 (pinned in the build job's
+#      `INNO_SETUP_VERSION`), then
 #      `scripts/package-windows.ts` (`nsh package --target windows`),
 #      uploading the `.zip`, `-setup.exe`, and build-time `SHA256SUMS`
 #      as an artifact.
@@ -41,6 +42,14 @@ on:
 permissions:
   contents: read
 
+# Toolchain pins stated once here (referenced as ${{ env.* }} below);
+# changing a pin is a one-line edit. The Inno Setup 6 pin lives on the
+# `build` job, the only job that installs it.
+env:
+  PNPM_VERSION: "12.30.1"
+  NODE_VERSION: "26.15.1"
+  NSH_VERSION: "0.10.1"
+
 jobs:
   verify:
     name: verify
@@ -51,12 +60,12 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 12.30.1
+          version: ${{ env.PNPM_VERSION }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "26.15.1"
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       - name: Set up Rust
@@ -65,7 +74,7 @@ jobs:
       - name: Set up NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: "0.10.1"
+          version: ${{ env.NSH_VERSION }}
 
       # prek 0.6.2 (pinned in mise.toml), installed via uv's isolated
       # tool install. uv is not preinstalled on GitHub runners, so
@@ -95,6 +104,8 @@ jobs:
     name: build (windows-${{ matrix.arch }})
     needs: verify
     runs-on: ${{ matrix.os }}
+    env:
+      INNO_SETUP_VERSION: "6.7.3"
     strategy:
       fail-fast: false
       matrix:
@@ -119,30 +130,30 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 12.30.1
+          version: ${{ env.PNPM_VERSION }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "26.15.1"
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      # NSH 0.10.1, matching mise.toml / ci.yml.
+      # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
       - name: Set up NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: "0.10.1"
+          version: ${{ env.NSH_VERSION }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Inno Setup 6, pinned to 6.7.3. `nsh package` auto-compiles the
+      # Inno Setup 6, pinned via INNO_SETUP_VERSION above. `nsh package` auto-compiles the
       # `-setup.exe` when it finds ISCC.exe; package-windows.ts falls
       # back to compiling the generated .iss with ISCC.exe itself.
-      - name: Install Inno Setup 6 6.7.3 (pinned)
+      - name: Install Inno Setup 6 (pinned)
         shell: pwsh
         run: >-
-          winget install --exact --id JRSoftware.InnoSetup --version 6.7.3
+          winget install --exact --id JRSoftware.InnoSetup --version ${{ env.INNO_SETUP_VERSION }}
           --accept-package-agreements --accept-source-agreements --silent
 
       - name: Verify ISCC.exe
@@ -150,7 +161,7 @@ jobs:
         run: |
           $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path -LiteralPath $iscc)) {
-            throw "ISCC.exe not found at $iscc after installing Inno Setup 6 6.7.3"
+            throw "ISCC.exe not found at $iscc after installing Inno Setup 6 ${{ env.INNO_SETUP_VERSION }}"
           }
           Write-Host "ISCC.exe: $iscc"
 
@@ -213,7 +224,7 @@ jobs:
           for dir in artifacts/syncdoodad-*; do
             cat "$dir/SHA256SUMS" >> SHA256SUMS
           done
-          sort -o SHA256SUMS SHA256SUMS
+          LC_ALL=C sort -o SHA256SUMS SHA256SUMS
           (cd release && sha256sum -c ../SHA256SUMS)
 
       # Policy note: pin to a full commit SHA in production if the

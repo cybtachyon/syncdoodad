@@ -45,7 +45,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -552,14 +552,32 @@ async function ensureInstaller(
   nshOutDir: string,
   options: PackageWindowsOptions,
   deps: PackageWindowsDeps,
-  run: CommandRunner,
 ): Promise<"nsh" | "iscc"> {
+  const run = deps.run ?? defaultCommandRunner;
   if (await pathExists(artifacts.setup)) return "nsh";
   runChecked(run, resolveIsccPath(options.iscc, deps), [artifacts.iss], nshOutDir);
   if (!(await pathExists(artifacts.setup))) {
     throw new Error(`${ISCC_EXE} did not produce ${artifacts.setup}`);
   }
   return "iscc";
+}
+
+/**
+ * Remove previous canonical zip/installer artifacts for `arch` from
+ * `outDir`. `writeSha256sums` merges into any existing `SHA256SUMS` and
+ * keeps entries whose files still exist, so without this a stale zip
+ * from an earlier local run (e.g. `syncdoodad-0.1.0-windows-x64.zip`)
+ * would survive into the new `SHA256SUMS`. Other-arch artifacts are
+ * left alone so building both arches locally keeps both sets.
+ */
+async function cleanStaleWindowsArtifacts(outDir: string, arch: PackageWindowsArch): Promise<void> {
+  const zipPattern = new RegExp(`^syncdoodad-.+-windows-${arch}\\.zip$`);
+  const setupPattern = new RegExp(`^syncdoodad-.+-windows-${arch}-setup\\.exe$`);
+  for (const name of await readdir(outDir)) {
+    if (zipPattern.test(name) || setupPattern.test(name)) {
+      await rm(join(outDir, name), { force: true });
+    }
+  }
 }
 
 /** Copy the generated zip + installer to their canonical names and checksum both. */
@@ -569,6 +587,7 @@ async function publishArtifacts(
   version: string,
   arch: PackageWindowsArch,
 ): Promise<{ zipPath: string; setupPath: string; sha256sumsPath: string }> {
+  await cleanStaleWindowsArtifacts(outDir, arch);
   const { zipPath, setupPath } = canonicalArtifactPaths(outDir, version, arch);
   await cp(artifacts.zip, zipPath);
   await cp(artifacts.setup, setupPath);
@@ -627,7 +646,7 @@ export async function packageWindows(
 
   const artifacts = generatedArtifactPaths(nshOutDir, appName);
   const entryNames = await validateGeneratedArtifacts(artifacts, appName, arch);
-  const installerSource = await ensureInstaller(artifacts, nshOutDir, options, deps, run);
+  const installerSource = await ensureInstaller(artifacts, nshOutDir, options, deps);
   const { zipPath, setupPath, sha256sumsPath } = await publishArtifacts(artifacts, outDir, version, arch);
 
   if (options.keepNshOut !== true) {

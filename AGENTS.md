@@ -3,10 +3,13 @@
 Non-obvious project knowledge for agents and contributors. The design
 source of truth is `docs/architecture.md`; the task-by-task source of
 truth is `PLAN-syncdoodad.md` plus one file per task in `docs/`
-(`PLAN-syncdoodad-TASK-*.md`). Do not claim a subsystem is implemented
-until its task file's Definition of Done is met and committed.
-TASK-001..014 are committed: the WoW plugin, CLI, NSH host, pipeline,
-and CI/release workflows exist. `docs/architecture.md` carries a
+(`PLAN-syncdoodad-TASK-*.md`), plus `PLAN-windows-nsh.md` and its
+`docs/PLAN-windows-nsh-TASK-*.md` files for the Windows NSH release
+turn. Do not claim a subsystem is implemented until its task file's
+Definition of Done is met and committed. The original TASK-001..014
+and `PLAN-windows-nsh.md` TASK-001..006 are committed: the WoW
+plugin, CLI, NSH host, pipeline, and CI/release workflows exist, with
+releases now Windows-only NSH native artifacts. `docs/architecture.md` carries a
 Status table (Implemented / Partial / Deferred) that is the
 authoritative "what shipped" record; the sections below describe the
 architecture that code must honour, including the still-deferred
@@ -21,8 +24,10 @@ single-process Native Shell (nsh) tray app: the background sync/watch
 loops run on a supervisor independent of the UI window lifecycle, so
 closing the window must not kill syncing. It is MPL-2.0 licensed
 (`LICENSE`, `package.json` `"license": "MPL-2.0"`) to stay
-Syncthing-compatible. The first release is unsigned `v0.1.0`; Ed25519
-`.nshpkg` signing is deferred until a maintainer key exists.
+Syncthing-compatible. Release artifacts are unsigned Windows NSH
+native zips and Inno Setup 6 installers (combinatorial versioning —
+see CI/release flow); Ed25519 `.nshpkg` signing is deferred until a
+maintainer key exists.
 
 ## Staging-only rule (never sync live game folders)
 
@@ -131,11 +136,11 @@ unpause a folder with `PATCH /rest/config/folders/<id>`.
 
 Cloud sync links (Google Drive, OneDrive, ProtonDrive), Dark Souls
 I–III, other games, Heroic Games Launcher integration, release
-signing, and Syncthing bundling (`BUNDLE_SYNTCHING=1` only opts in;
-default ships worker + plugin and requires Syncthing on PATH) are all
-deferred. `README.md` and `docs/architecture.md` mark these as
-deferred (TASK-014). Leave a `TODO` / deferred marker rather than a
-fake implementation.
+signing, and Syncthing bundling (only a local headless
+`scripts/build-release.ts` option, dropped from releases; shipped
+Windows artifacts require Syncthing on PATH) are all deferred.
+`README.md` and `docs/architecture.md` mark these as deferred.
+Leave a `TODO` / deferred marker rather than a fake implementation.
 
 ## Toolchain & package manager
 
@@ -214,7 +219,8 @@ unguarded), `lint`, `prek run --all-files` (prek installed via pip/uv).
 `.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
 verify job (`scripts/verify.ts --strict`) → Windows build jobs
 (`windows-latest` x64 + `windows-11-arm` arm64: `scripts/generate.ts`,
-Inno Setup 6 6.7.3, `scripts/package-windows.ts --arch <arch>` running
+Inno Setup 6 pinned in `release.yml`, `scripts/package-windows.ts
+--arch <arch>` running
 `nsh package --target windows`, artifacts uploaded) → publish job only
 (verifies and merges `SHA256SUMS`, creates the GitHub Release). Artifacts
 are unsigned Windows NSH native zips + Inno Setup 6 `-setup.exe`

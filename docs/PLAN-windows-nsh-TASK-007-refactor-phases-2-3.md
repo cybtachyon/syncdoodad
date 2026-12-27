@@ -14,7 +14,7 @@ Then address and resolve each risk.
 
 Scope: `.github/workflows/release.yml`, `docs/architecture.md`,
 `AGENTS.md` / `README.md` (if touched), and any fixes from TASK-006.
-Specifically check: the Inno Setup 7 version is stated once (workflow)
+Specifically check: the Inno Setup 6 version is stated once (workflow)
 and referenced, not duplicated, in docs; the Windows step is not
 copy-pasted across matrix entries instead of using `matrix.*`;
 publish-job artifact handling does not special-case `.exe` in three
@@ -22,8 +22,8 @@ places. Do not refactor unrelated files.
 
 ## Definition of Done
 
-- [ ] Each risk above is explicitly considered in the commit message or
+- [x] Each risk above is explicitly considered in the commit message or
       task notes (found-and-fixed or checked-and-clean).
-- [ ] `pnpm run check`, `pnpm test`, `pnpm run lint`,
+- [x] `pnpm run check`, `pnpm test`, `pnpm run lint`,
       `prek run --all-files` pass after any refactor.
-- [ ] Committed (task checkbox checked in `PLAN-windows-nsh.md`).
+- [x] Committed (task checkbox checked in `PLAN-windows-nsh.md`).

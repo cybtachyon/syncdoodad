@@ -537,4 +537,35 @@ describe("packageWindows (fake nsh / ISCC)", () => {
       /Windows-only/,
     );
   });
+
+  it("removes stale same-arch artifacts so SHA256SUMS does not retain a previous version", async () => {
+    const root = await fixtureRoot();
+    const releaseDir = join(root, "release");
+    mkdirSync(releaseDir, { recursive: true });
+    // A previous 0.1.0 x64 run left its zip and a SHA256SUMS entry behind.
+    writeFileSync(join(releaseDir, "syncdoodad-0.1.0-windows-x64.zip"), "stale", "utf8");
+    writeFileSync(
+      join(releaseDir, "SHA256SUMS"),
+      `${"a".repeat(64)}  syncdoodad-0.1.0-windows-x64.zip\n`,
+      "utf8",
+    );
+    // A different arch's artifact must be left alone.
+    writeFileSync(join(releaseDir, "syncdoodad-0.1.0-windows-arm64.zip"), "other arch", "utf8");
+
+    const runner = fakeRunner({ withSetup: true });
+    const result = await packageWindows(packageOptions(root), fakeDeps(runner));
+
+    assert.equal(await pathExists(join(releaseDir, "syncdoodad-0.1.0-windows-x64.zip")), false);
+    assert.equal(await pathExists(join(releaseDir, "syncdoodad-0.1.0-windows-arm64.zip")), true);
+    const sums = await readFile(result.sha256sumsPath, "utf8");
+    assert.equal(sums.includes("0.1.0"), false);
+    assert.deepEqual(
+      sums
+        .trim()
+        .split("\n")
+        .map((line) => line.split(/\s+/)[1])
+        .sort(),
+      ["syncdoodad-0.1.19-windows-x64-setup.exe", "syncdoodad-0.1.19-windows-x64.zip"].sort(),
+    );
+  });
 });
