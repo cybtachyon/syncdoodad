@@ -142,12 +142,15 @@ export interface ArchiveEntry {
   mode?: number;
 }
 
+/** One ustar block (header, data unit, or end-of-archive terminator). */
+export const TAR_BLOCK_SIZE = 512;
+
 function writeOctal(buffer: Buffer, offset: number, length: number, value: number): void {
   const text = value.toString(8).padStart(length - 1, "0");
   buffer.write(`${text}\0`, offset, length, "ascii");
 }
 
-function splitTarName(name: string): { prefix: string; leaf: string } {
+export function splitTarName(name: string): { prefix: string; leaf: string } {
   if (name.length <= 100) return { prefix: "", leaf: name };
   const slash = name.lastIndexOf("/");
   if (slash > 0 && slash <= 155 && name.length - slash - 1 <= 100) {
@@ -156,32 +159,65 @@ function splitTarName(name: string): { prefix: string; leaf: string } {
   throw new Error(`tar entry name too long and cannot be split at '/': ${name}`);
 }
 
+/**
+ * Encode one 512-byte ustar header. Offsets are the ustar layout:
+ * name 0/100, mode 100/8, uid 108/8, gid 116/8, size 124/12,
+ * mtime 136/12, chksum 148/8, typeflag 156/1, linkname 157/100,
+ * magic 257/6, version 263/2, prefix 345/155. uid/gid are always 0
+ * (deterministic rebuilds); the caller supplies mode/size/mtime and
+ * the typeflag ("0" regular file, "2" symlink with `linkName`).
+ * Shared by `createTarGz` here and `createPkgTarZst` in
+ * `scripts/arch-package.ts`, which previously hand-rolled a second
+ * copy of this header layout.
+ */
+export function writeUstarHeader(options: {
+  leaf: string;
+  prefix: string;
+  mode: number;
+  size: number;
+  mtime: number;
+  typeflag: string;
+  linkName?: string;
+}): Buffer {
+  const header = Buffer.alloc(TAR_BLOCK_SIZE, 0);
+  header.write(options.leaf, 0, 100, "utf8");
+  writeOctal(header, 100, 8, options.mode);
+  writeOctal(header, 108, 8, 0); // uid
+  writeOctal(header, 116, 8, 0); // gid
+  writeOctal(header, 124, 12, options.size);
+  writeOctal(header, 136, 12, options.mtime);
+  header.fill(0x20, 148, 156); // chksum placeholder (spaces)
+  header.write(options.typeflag, 156, 1, "ascii");
+  if (options.linkName !== undefined) header.write(options.linkName, 157, 100, "utf8");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  if (options.prefix !== "") header.write(options.prefix, 345, 155, "utf8");
+  let checksum = 0;
+  for (const byte of header) checksum += byte;
+  header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
+  return header;
+}
+
 /** Build a deterministic ustar archive (zero mtimes), gzip-compressed. */
 export function createTarGz(entries: readonly ArchiveEntry[]): Buffer {
   const chunks: Buffer[] = [];
   for (const entry of entries) {
     const { prefix, leaf } = splitTarName(entry.name);
-    const header = Buffer.alloc(512, 0);
-    header.write(leaf, 0, 100, "utf8");
-    writeOctal(header, 100, 8, entry.mode ?? 0o644);
-    writeOctal(header, 108, 8, 0); // uid
-    writeOctal(header, 116, 8, 0); // gid
-    writeOctal(header, 124, 12, entry.data.length);
-    writeOctal(header, 136, 12, 0); // mtime: epoch for reproducibility
-    header.fill(0x20, 148, 156); // chksum placeholder (spaces)
-    header.write("0", 156, 1, "ascii");
-    header.write("ustar\0", 257, 6, "ascii");
-    header.write("00", 263, 2, "ascii");
-    if (prefix !== "") header.write(prefix, 345, 155, "utf8");
-    let checksum = 0;
-    for (const byte of header) checksum += byte;
-    header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
-    chunks.push(header);
+    chunks.push(
+      writeUstarHeader({
+        leaf,
+        prefix,
+        mode: entry.mode ?? 0o644,
+        size: entry.data.length,
+        mtime: 0, // epoch for reproducibility
+        typeflag: "0",
+      }),
+    );
     chunks.push(entry.data);
-    const padding = (512 - (entry.data.length % 512)) % 512;
+    const padding = (TAR_BLOCK_SIZE - (entry.data.length % TAR_BLOCK_SIZE)) % TAR_BLOCK_SIZE;
     if (padding !== 0) chunks.push(Buffer.alloc(padding, 0));
   }
-  chunks.push(Buffer.alloc(1024, 0)); // End-of-archive: two zero blocks.
+  chunks.push(Buffer.alloc(2 * TAR_BLOCK_SIZE, 0)); // End-of-archive: two zero blocks.
   const gzipped = gzipSync(Buffer.concat(chunks));
   // Zero the gzip header MTIME (bytes 4-7) so rebuilds are byte-identical.
   gzipped.writeUInt32LE(0, 4);

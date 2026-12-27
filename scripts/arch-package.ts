@@ -19,9 +19,10 @@
  *   or desktop entry is skipped, never fatal; a missing executable,
  *   `nsh/bundle.nshc`, or `nsh/app.json` is a hard error.
  *
- * The package is a zstd-compressed ustar archive (hand-rolled writer,
- * same header layout as `createTarGz` in `scripts/build-release.ts`,
- * but uncompressed tar + `node:zlib` zstd). Tar entry names are
+ * The package is a zstd-compressed ustar archive (hand-rolled writer
+ * sharing `writeUstarHeader` with `createTarGz` in
+ * `scripts/build-release.ts`, but uncompressed tar + `node:zlib` zstd).
+ * Tar entry names are
  * relative (no leading `/`, as pacman expects); only the symlink
  * *target* is absolute. Modes: `0755` for the executable, `0644` for
  * regular files, `0777` for the symlink. Entries are written sorted
@@ -43,6 +44,8 @@
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
+
+import { splitTarName, TAR_BLOCK_SIZE, writeUstarHeader } from "./build-release.js";
 
 /** Architectures accepted by the Arch builder (same tokens as `--arch`). */
 export type ArchPackageArch = "x86_64" | "aarch64";
@@ -206,8 +209,6 @@ export interface ParsedPkgInfo {
   depends: string[];
 }
 
-const NUMERIC_PKGINFO_FIELDS = new Set(["builddate", "installdate", "size"]);
-
 /** Parse a `.PKGINFO` document (`key = value` lines, `#` comments skipped). */
 export function parsePkgInfo(text: string): ParsedPkgInfo {
   const parsed: ParsedPkgInfo = { depends: [] };
@@ -222,25 +223,47 @@ export function parsePkgInfo(text: string): ParsedPkgInfo {
       parsed.depends.push(value);
       continue;
     }
-    if (NUMERIC_PKGINFO_FIELDS.has(key)) {
-      const numeric = Number.parseInt(value, 10);
-      if (Number.isNaN(numeric)) {
-        throw new Error(`parsePkgInfo: ${key} is not numeric: ${JSON.stringify(value)}`);
+    switch (key) {
+      case "builddate":
+      case "installdate":
+      case "size": {
+        const numeric = Number.parseInt(value, 10);
+        if (Number.isNaN(numeric)) {
+          throw new Error(`parsePkgInfo: ${key} is not numeric: ${JSON.stringify(value)}`);
+        }
+        if (key === "builddate") parsed.builddate = numeric;
+        else if (key === "installdate") parsed.installdate = numeric;
+        else parsed.size = numeric;
+        break;
       }
-      (parsed as unknown as Record<string, number>)[key] = numeric;
-    } else if (
-      key === "pkgname" ||
-      key === "pkgver" ||
-      key === "pkgrel" ||
-      key === "pkgdesc" ||
-      key === "url" ||
-      key === "packager" ||
-      key === "arch" ||
-      key === "license"
-    ) {
-      (parsed as unknown as Record<string, string>)[key] = value;
+      case "pkgname":
+        parsed.pkgname = value;
+        break;
+      case "pkgver":
+        parsed.pkgver = value;
+        break;
+      case "pkgrel":
+        parsed.pkgrel = value;
+        break;
+      case "pkgdesc":
+        parsed.pkgdesc = value;
+        break;
+      case "url":
+        parsed.url = value;
+        break;
+      case "packager":
+        parsed.packager = value;
+        break;
+      case "arch":
+        parsed.arch = value;
+        break;
+      case "license":
+        parsed.license = value;
+        break;
+      default:
+        // Unknown keys are ignored: pacman tolerates extra .PKGINFO fields.
+        break;
     }
-    // Unknown keys are ignored: pacman tolerates extra .PKGINFO fields.
   }
   return parsed;
 }
@@ -276,20 +299,6 @@ function compareEntryNames(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function writeOctal(buffer: Buffer, offset: number, length: number, value: number): void {
-  const text = value.toString(8).padStart(length - 1, "0");
-  buffer.write(`${text}\0`, offset, length, "ascii");
-}
-
-function splitTarName(name: string): { prefix: string; leaf: string } {
-  if (name.length <= 100) return { prefix: "", leaf: name };
-  const slash = name.lastIndexOf("/");
-  if (slash > 0 && slash <= 155 && name.length - slash - 1 <= 100) {
-    return { prefix: name.slice(0, slash), leaf: name.slice(slash + 1) };
-  }
-  throw new Error(`tar entry name too long and cannot be split at '/': ${name}`);
-}
-
 function validateTarEntryName(name: string): void {
   if (name === "") throw new Error("tar entry name must be non-empty");
   if (name.startsWith("/") || name.includes("\\")) {
@@ -315,31 +324,25 @@ export function createPkgTarZst(entries: readonly PkgTarZstEntryInput[]): Buffer
       throw new Error(`tar link name too long (max 100 bytes, ustar): ${linkName}`);
     }
     const { prefix, leaf } = splitTarName(entry.name);
-    const header = Buffer.alloc(512, 0);
-    header.write(leaf, 0, 100, "utf8");
-    writeOctal(header, 100, 8, entry.mode ?? (isSymlink ? 0o777 : 0o644));
-    writeOctal(header, 108, 8, 0); // uid
-    writeOctal(header, 116, 8, 0); // gid
-    writeOctal(header, 124, 12, isSymlink ? 0 : (entry.data?.length ?? 0));
-    writeOctal(header, 136, 12, ARCH_PACKAGE_MTIME);
-    header.fill(0x20, 148, 156); // chksum placeholder (spaces)
-    header.write(isSymlink ? "2" : "0", 156, 1, "ascii");
-    if (isSymlink) header.write(linkName, 157, 100, "utf8");
-    header.write("ustar\0", 257, 6, "ascii");
-    header.write("00", 263, 2, "ascii");
-    if (prefix !== "") header.write(prefix, 345, 155, "utf8");
-    let checksum = 0;
-    for (const byte of header) checksum += byte;
-    header.write(checksum.toString(8).padStart(6, "0") + "\0 ", 148, 8, "ascii");
-    chunks.push(header);
+    chunks.push(
+      writeUstarHeader({
+        leaf,
+        prefix,
+        mode: entry.mode ?? (isSymlink ? 0o777 : 0o644),
+        size: isSymlink ? 0 : (entry.data?.length ?? 0),
+        mtime: ARCH_PACKAGE_MTIME,
+        typeflag: isSymlink ? "2" : "0",
+        ...(isSymlink ? { linkName } : {}),
+      }),
+    );
     if (!isSymlink) {
       const data = entry.data ?? Buffer.alloc(0);
       chunks.push(data);
-      const padding = (512 - (data.length % 512)) % 512;
+      const padding = (TAR_BLOCK_SIZE - (data.length % TAR_BLOCK_SIZE)) % TAR_BLOCK_SIZE;
       if (padding !== 0) chunks.push(Buffer.alloc(padding, 0));
     }
   }
-  chunks.push(Buffer.alloc(1024, 0)); // End-of-archive: two zero blocks.
+  chunks.push(Buffer.alloc(2 * TAR_BLOCK_SIZE, 0)); // End-of-archive: two zero blocks.
   return zstdCompressSync(Buffer.concat(chunks));
 }
 
@@ -361,8 +364,8 @@ export function listPkgTarZst(data: Buffer): PkgTarZstEntry[] {
     return (nul === -1 ? raw : raw.slice(0, nul)).trim();
   };
   let offset = 0;
-  while (offset + 512 <= tar.length) {
-    const header = tar.subarray(offset, offset + 512);
+  while (offset + TAR_BLOCK_SIZE <= tar.length) {
+    const header = tar.subarray(offset, offset + TAR_BLOCK_SIZE);
     if (header.every((byte) => byte === 0)) break; // End-of-archive marker.
     const magic = header.toString("ascii", 257, 263);
     if (magic !== "ustar\0" && magic !== "ustar ") {
@@ -380,7 +383,7 @@ export function listPkgTarZst(data: Buffer): PkgTarZstEntry[] {
     const mode = modeText === "" ? 0o644 : Number.parseInt(modeText, 8);
     const typeflag = header.toString("ascii", 156, 157);
     const linkName = readString(header, 157, 100);
-    const dataStart = offset + 512;
+    const dataStart = offset + TAR_BLOCK_SIZE;
     if (dataStart + size > tar.length) {
       throw new Error(`invalid .pkg.tar.zst: truncated data for ${name}`);
     }
@@ -393,9 +396,9 @@ export function listPkgTarZst(data: Buffer): PkgTarZstEntry[] {
       ...(linkName === "" ? {} : { linkName }),
     };
     entries.push(entry);
-    offset = dataStart + Math.ceil(size / 512) * 512;
+    offset = dataStart + Math.ceil(size / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
   }
-  if (offset + 512 <= tar.length && !tar.subarray(offset, offset + 512).every((byte) => byte === 0)) {
+  if (offset + TAR_BLOCK_SIZE <= tar.length && !tar.subarray(offset, offset + TAR_BLOCK_SIZE).every((byte) => byte === 0)) {
     // Trailing bytes after the last complete entry that are not the
     // zero-block terminator mean the archive was cut short.
     throw new Error("invalid .pkg.tar.zst: truncated tar archive");
@@ -494,27 +497,33 @@ function shareDestinationFor(basename: string, id: string): string | undefined {
  * output dir and write it to `outPath`. Throws when the base output
  * lacks the executable, `nsh/bundle.nshc`, or `nsh/app.json`.
  */
-export async function buildArchPackage(options: BuildArchPackageOptions): Promise<BuildArchPackageResult> {
-  const { nshDir, appName, id, version, arch, outPath } = options;
-  if (appName === "" || id === "") {
-    throw new Error("buildArchPackage: appName and id must be non-empty");
-  }
+/**
+ * Locate the app tree in a base output dir: nested under `<Name>/`,
+ * or flat (the executable directly under the `-o` dir). Throws when
+ * neither layout is present.
+ */
+async function resolveAppRoot(nshDir: string, appName: string): Promise<{ appRoot: string; nested: boolean }> {
   const nestedRoot = join(nshDir, appName);
-  let appRoot: string;
-  let nested: boolean;
   if (await pathIsDirectory(nestedRoot)) {
-    appRoot = nestedRoot;
-    nested = true;
-  } else if (await pathIsFile(nestedRoot)) {
-    // Flat layout: the executable sits directly in the `-o` dir.
-    appRoot = nshDir;
-    nested = false;
-  } else {
-    throw new Error(
-      `arch package: base nsh package output in ${nshDir} is missing required entries: ` +
-        `${appName}/${appName}, ${appName}/nsh/bundle.nshc, ${appName}/nsh/app.json`,
-    );
+    return { appRoot: nestedRoot, nested: true };
   }
+  if (await pathIsFile(nestedRoot)) {
+    // Flat layout: the executable sits directly in the `-o` dir.
+    return { appRoot: nshDir, nested: false };
+  }
+  throw new Error(
+    `arch package: base nsh package output in ${nshDir} is missing required entries: ` +
+      `${appName}/${appName}, ${appName}/nsh/bundle.nshc, ${appName}/nsh/app.json`,
+  );
+}
+
+/** Throw unless `appRoot` contains the executable, `nsh/bundle.nshc`, and `nsh/app.json`. */
+async function assertRequiredEntries(
+  appRoot: string,
+  nshDir: string,
+  appName: string,
+  nested: boolean,
+): Promise<void> {
   const required = [appName, "nsh/bundle.nshc", "nsh/app.json"];
   const missing: string[] = [];
   for (const entry of required) {
@@ -526,7 +535,23 @@ export async function buildArchPackage(options: BuildArchPackageOptions): Promis
       `arch package: base nsh package output in ${nshDir} is missing required entries: ${display.join(", ")}`,
     );
   }
+}
 
+/**
+ * Collect the package entries from the app tree: every file under
+ * `appRoot` at `usr/lib/<id>/…` (executable `0755`, rest `0644`),
+ * well-known share basenames redirected to `usr/share/…` (including
+ * copies beside a nested `<Name>/` tree), plus the `/usr/bin/<Name>`
+ * symlink. `.PKGINFO` is appended by the caller, once the total size
+ * of these entries is known.
+ */
+async function collectPackageEntries(
+  appRoot: string,
+  nshDir: string,
+  nested: boolean,
+  appName: string,
+  id: string,
+): Promise<PkgTarZstEntryInput[]> {
   const entries: PkgTarZstEntryInput[] = [];
   const placedShare = new Set<string>();
   const pushFile = async (absolutePath: string, destination: string, mode: number): Promise<void> => {
@@ -562,6 +587,22 @@ export async function buildArchPackage(options: BuildArchPackageOptions): Promis
     mode: 0o777,
     linkName: `/usr/lib/${id}/${appName}`,
   });
+  return entries;
+}
+
+/**
+ * Build a `.pkg.tar.zst` from a base `nsh package --target linux`
+ * output dir and write it to `outPath`. Throws when the base output
+ * lacks the executable, `nsh/bundle.nshc`, or `nsh/app.json`.
+ */
+export async function buildArchPackage(options: BuildArchPackageOptions): Promise<BuildArchPackageResult> {
+  const { nshDir, appName, id, version, arch, outPath } = options;
+  if (appName === "" || id === "") {
+    throw new Error("buildArchPackage: appName and id must be non-empty");
+  }
+  const { appRoot, nested } = await resolveAppRoot(nshDir, appName);
+  await assertRequiredEntries(appRoot, nshDir, appName, nested);
+  const entries = await collectPackageEntries(appRoot, nshDir, nested, appName, id);
 
   const size = entries.reduce((sum, entry) => sum + (entry.data?.length ?? 0), 0);
   const pkgInfo = buildPkgInfo({

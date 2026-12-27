@@ -120,6 +120,17 @@ export async function readMajorMinor(rootDir: string): Promise<{ major: number; 
   return parseReleaseVersion(requireStringField(releaseJson, "dist/release.json", "version"));
 }
 
+/** App `name` + `id` from `nsh.json` (the identity both packagers read). */
+export async function readAppIdentity(rootDir: string): Promise<{ name: string; id: string }> {
+  const path = join(rootDir, "nsh.json");
+  const nshJson = await readJsonObject(path, "nsh.json", " at the repository root");
+  return {
+    name: requireStringField(nshJson, "nsh.json", "name"),
+    id: requireStringField(nshJson, "nsh.json", "id"),
+  };
+}
+
+/** App display `name` from `nsh.json` (Windows packaging needs only this). */
 export async function readAppName(rootDir: string): Promise<string> {
   const path = join(rootDir, "nsh.json");
   const nshJson = await readJsonObject(path, "nsh.json", " at the repository root");

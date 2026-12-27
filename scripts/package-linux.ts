@@ -56,7 +56,6 @@
  *
  * Run standalone: `pnpm run tsx -- scripts/package-linux.ts [--arch x86_64|aarch64] [--formats tar.gz,appimage,flatpak,deb,rpm,arch] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--keep-nsh-out]`
  */
-import { spawnSync } from "node:child_process";
 import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -64,13 +63,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { archPackageFileName, buildArchPackage } from "./arch-package.js";
 import { writeSha256sums } from "./build-release.js";
 import { forEachFlag } from "./cli-args.js";
+import { defaultCommandRunner, runChecked, type CommandRunner } from "./command-runner.js";
 import { defaultGitRunner } from "./generate.js";
 import {
   derivePackageVersion,
-  readJsonObject,
-  requireStringField,
+  readAppIdentity,
   type GitRunner,
 } from "./versioning.js";
+
+export type { CommandResult, CommandRunner } from "./command-runner.js";
+export { defaultCommandRunner } from "./command-runner.js";
 
 /** Default output directory (parser default and `packageLinux` fallback). */
 export const DEFAULT_OUT_DIR = "release";
@@ -107,11 +109,8 @@ export const DEFAULT_PACKAGE_LINUX_FORMATS: readonly PackageLinuxFormat[] = [
   "arch",
 ];
 
-/** All formats accepted by `--formats` (identical to the default set since TASK-004). */
-export const ALL_PACKAGE_LINUX_FORMATS: readonly PackageLinuxFormat[] = [...DEFAULT_PACKAGE_LINUX_FORMATS];
-
 export function isPackageLinuxFormat(value: string): value is PackageLinuxFormat {
-  return (ALL_PACKAGE_LINUX_FORMATS as readonly string[]).includes(value);
+  return (DEFAULT_PACKAGE_LINUX_FORMATS as readonly string[]).includes(value);
 }
 
 export interface PackageLinuxArgs {
@@ -131,7 +130,7 @@ export function parsePackageLinuxFormats(value: string): PackageLinuxFormat[] {
     if (!isPackageLinuxFormat(trimmed)) {
       throw new Error(
         `invalid --formats ${JSON.stringify(value)}: unknown format ${JSON.stringify(trimmed)} ` +
-          `(expected ${ALL_PACKAGE_LINUX_FORMATS.join("|")})`,
+          `(expected ${DEFAULT_PACKAGE_LINUX_FORMATS.join("|")})`,
       );
     }
     if (!formats.includes(trimmed)) formats.push(trimmed);
@@ -237,7 +236,8 @@ export function canonicalArtifactFileName(
     case "rpm":
       return `syncdoodad-${version}-1.${rpmArchFor(arch)}.rpm`;
     case "arch":
-      return `syncdoodad-${version}-1-${arch}.pkg.tar.zst`;
+      // Single source of truth for the pacman file name (incl. rel).
+      return archPackageFileName(version, arch);
   }
 }
 
@@ -294,9 +294,6 @@ export function findSingleArtifactByExtension(
   }
   return matches[0] as string;
 }
-
-/** Alias kept for callers that phrase the lookup as "discovery". */
-export const discoverSingleArtifact = findSingleArtifactByExtension;
 
 /** Recursively collect file paths under `dir`, as `/`-separated relative paths. */
 async function collectRelativeFiles(dir: string): Promise<string[]> {
@@ -381,53 +378,6 @@ async function validateBaseOutput(dir: string, appName: string): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/* Injectable command runner                                           */
-/* ------------------------------------------------------------------ */
-
-export interface CommandResult {
-  status: number | null;
-  stdout: string;
-  stderr: string;
-  error?: Error;
-}
-
-/** Spawn one command synchronously; tests inject fakes instead. */
-export type CommandRunner = (
-  command: string,
-  args: readonly string[],
-  options?: { cwd?: string },
-) => CommandResult;
-
-export function defaultCommandRunner(
-  command: string,
-  args: readonly string[],
-  options: { cwd?: string } = {},
-): CommandResult {
-  const result = spawnSync(command, [...args], {
-    cwd: options.cwd,
-    encoding: "utf8",
-  });
-  return {
-    status: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    ...(result.error !== undefined ? { error: result.error } : {}),
-  };
-}
-
-function runChecked(run: CommandRunner, command: string, args: readonly string[], cwd: string): void {
-  const result = run(command, args, { cwd });
-  if (result.error !== undefined) {
-    throw new Error(`failed to run ${command} ${args.join(" ")}: ${result.error.message}`);
-  }
-  if (result.status !== 0) {
-    throw new Error(
-      `${command} ${args.join(" ")} exited ${result.status ?? "unknown"}: ${result.stderr.trim()}`,
-    );
-  }
-}
-
-/* ------------------------------------------------------------------ */
 /* Stale cleanup                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -441,8 +391,13 @@ function runChecked(run: CommandRunner, command: string, args: readonly string[]
  * (`syncdoodad-*-1-<arch>.pkg.tar.zst`) names. Other-arch artifacts stay.
  */
 export async function cleanStaleLinuxArtifacts(outDir: string, arch: PackageLinuxArch): Promise<void> {
+  // Canonical-family extensions come from `formatExtension` (the single
+  // home for per-format extensions) rather than a second hand-list.
+  const canonicalExtensions = DEFAULT_PACKAGE_LINUX_FORMATS.map((format) =>
+    formatExtension(format).slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
   const patterns = [
-    new RegExp(`^syncdoodad-.+-linux-${arch}\\.(?:tar\\.gz|AppImage|flatpak|deb|rpm|pkg\\.tar\\.zst)$`),
+    new RegExp(`^syncdoodad-.+-linux-${arch}\\.(?:${canonicalExtensions.join("|")})$`),
     new RegExp(`^syncdoodad_.+_${debArchFor(arch)}\\.deb$`),
     new RegExp(`^syncdoodad-.+-\\d+\\.${rpmArchFor(arch)}\\.rpm$`),
     new RegExp(`^syncdoodad-.+-\\d+-${arch}\\.pkg\\.tar\\.zst$`),
@@ -508,33 +463,27 @@ export interface PackageLinuxResult {
   archPath?: string;
 }
 
-async function readAppIdentity(rootDir: string): Promise<{ name: string; id: string }> {
-  const path = join(rootDir, "nsh.json");
-  const nshJson = await readJsonObject(path, "nsh.json", " at the repository root");
-  return {
-    name: requireStringField(nshJson, "nsh.json", "name"),
-    id: requireStringField(nshJson, "nsh.json", "id"),
-  };
-}
-
 interface DiscoveredArtifact {
   format: PackageLinuxFormat;
   sourcePath: string;
   destinationPath: string;
 }
 
-async function buildFormat(
-  run: CommandRunner,
-  format: PackageLinuxFormat,
-  formatDir: string,
-  rootDir: string,
-  version: string,
-  build: number,
-  entry: string | undefined,
-  outDir: string,
-  arch: PackageLinuxArch,
-  appName: string,
-): Promise<DiscoveredArtifact> {
+interface BuildFormatOptions {
+  run: CommandRunner;
+  format: PackageLinuxFormat;
+  formatDir: string;
+  rootDir: string;
+  version: string;
+  build: number;
+  entry: string | undefined;
+  outDir: string;
+  arch: PackageLinuxArch;
+  appName: string;
+}
+
+async function buildFormat(options: BuildFormatOptions): Promise<DiscoveredArtifact> {
+  const { run, format, formatDir, rootDir, version, build, entry, outDir, arch, appName } = options;
   const label =
     format === "tar.gz"
       ? `base nsh package output in ${formatDir}`
@@ -581,6 +530,66 @@ async function buildFormat(
 }
 
 /**
+ * Build the Arch package from the base output. When `tar.gz` was not
+ * requested, run the base `nsh package` once just for this (its
+ * `.tar.gz` is not published).
+ */
+async function buildArchArtifact(options: {
+  run: CommandRunner;
+  baseFormatDir: string;
+  rootDir: string;
+  version: string;
+  build: number;
+  entry: string | undefined;
+  outDir: string;
+  arch: PackageLinuxArch;
+  appName: string;
+  appId: string;
+  nshOutDir: string;
+  baseBuilt: boolean;
+}): Promise<DiscoveredArtifact> {
+  const { run, baseFormatDir, rootDir, version, build, entry, outDir, arch, appName, appId, nshOutDir } = options;
+  if (!options.baseBuilt) {
+    await buildFormat({ run, format: "tar.gz", formatDir: baseFormatDir, rootDir, version, build, entry, outDir, arch, appName });
+  }
+  const stagedArchPath = join(nshOutDir, "linux-arch", archPackageFileName(version, arch));
+  await buildArchPackage({
+    nshDir: baseFormatDir,
+    appName,
+    id: appId,
+    version,
+    arch,
+    outPath: stagedArchPath,
+  });
+  return {
+    format: "arch",
+    sourcePath: stagedArchPath,
+    destinationPath: canonicalArtifactPath(outDir, "arch", version, arch),
+  };
+}
+
+/**
+ * Publish every discovered artifact (after all formats succeeded, so a
+ * failure publishes nothing partial): clean stale same-arch artifacts
+ * first so `writeSha256sums` cannot retain an old version, copy, then
+ * write `SHA256SUMS`. Returns the `SHA256SUMS` path.
+ */
+async function publishDiscoveredArtifacts(
+  outDir: string,
+  arch: PackageLinuxArch,
+  discovered: readonly DiscoveredArtifact[],
+): Promise<string> {
+  await cleanStaleLinuxArtifacts(outDir, arch);
+  for (const artifact of discovered) {
+    await cp(artifact.sourcePath, artifact.destinationPath);
+  }
+  return writeSha256sums(
+    outDir,
+    discovered.map((artifact) => artifact.destinationPath),
+  );
+}
+
+/**
  * Run `nsh package --target linux` once per requested format and
  * produce the canonical `release/` artifacts plus `SHA256SUMS`.
  * Throws on any failure (non-Linux host, missing inputs, invalid base
@@ -624,7 +633,18 @@ export async function packageLinux(
   for (const format of formats.filter((candidate) => candidate !== "arch")) {
     const formatDir = join(nshOutDir, `linux-${format}`);
     discovered.push(
-      await buildFormat(run, format, formatDir, rootDir, version, build, options.entry, outDir, arch, appName),
+      await buildFormat({
+        run,
+        format,
+        formatDir,
+        rootDir,
+        version,
+        build,
+        entry: options.entry,
+        outDir,
+        arch,
+        appName,
+      }),
     );
     if (format === "tar.gz") baseBuilt = true;
   }
@@ -633,36 +653,26 @@ export async function packageLinux(
     // the base `-o` dir is kept until now. When `tar.gz` was not
     // requested, run the base `nsh package` once just for this; its
     // `.tar.gz` is not published.
-    if (!baseBuilt) {
-      await buildFormat(run, "tar.gz", baseFormatDir, rootDir, version, build, options.entry, outDir, arch, appName);
-    }
-    const stagedArchPath = join(nshOutDir, "linux-arch", archPackageFileName(version, arch));
-    await buildArchPackage({
-      nshDir: baseFormatDir,
-      appName,
-      id: appId,
+    discovered.push(await buildArchArtifact({
+      run,
+      baseFormatDir,
+      rootDir,
       version,
+      build,
+      entry: options.entry,
+      outDir,
       arch,
-      outPath: stagedArchPath,
-    });
-    discovered.push({
-      format: "arch",
-      sourcePath: stagedArchPath,
-      destinationPath: canonicalArtifactPath(outDir, "arch", version, arch),
-    });
+      appName,
+      appId,
+      nshOutDir,
+      baseBuilt,
+    }));
   }
 
   // Publish only after every format succeeded: a Flatpak failure must
   // fail the whole run without publishing a partial set. Clean stale
   // same-arch artifacts first so SHA256SUMS cannot retain old versions.
-  await cleanStaleLinuxArtifacts(outDir, arch);
-  for (const artifact of discovered) {
-    await cp(artifact.sourcePath, artifact.destinationPath);
-  }
-  const sha256sumsPath = await writeSha256sums(
-    outDir,
-    discovered.map((artifact) => artifact.destinationPath),
-  );
+  const sha256sumsPath = await publishDiscoveredArtifacts(outDir, arch, discovered);
 
   if (options.keepNshOut !== true) {
     await rm(nshOutDir, { recursive: true, force: true });
