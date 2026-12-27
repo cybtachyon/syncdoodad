@@ -79,7 +79,7 @@ script for it.
 
  - [x] [TASK-006-release-workflow-macos](./docs/PLAN-macos-release-TASK-006-release-workflow-macos.md)
  - [x] [TASK-007-doc-sync](./docs/PLAN-macos-release-TASK-007-doc-sync.md)
- - [ ] [TASK-008-final-verification](./docs/PLAN-macos-release-TASK-008-final-verification.md)
+ - [x] [TASK-008-final-verification](./docs/PLAN-macos-release-TASK-008-final-verification.md)
 
 Dependencies: TASK-001 before TASK-003 (icon validation) and
 TASK-007; TASK-002 independent; TASK-003 before TASK-004 and
