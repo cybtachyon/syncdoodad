@@ -1,10 +1,9 @@
 # Release for Sync Doodad.
 #
-# Windows + Linux NSH native release, all Linux formats. The headless
-# (JS-bundle) release path was dropped entirely: `scripts/compile.ts`
-# and `scripts/build-release.ts` are no longer run by this workflow
-# (the scripts stay in the repo, unused by releases). macOS binary
-# packaging is not built by this workflow.
+# Windows, Linux, and macOS NSH native release, all Linux formats. The
+# headless (JS-bundle) release path was dropped entirely:
+# `scripts/compile.ts` and `scripts/build-release.ts` are no longer run
+# by this workflow (the scripts stay in the repo, unused by releases).
 #
 # Triggers: pushing a `v*` tag, or a manual `workflow_dispatch` with a
 # `tag` input (the tag must already exist; `ref` is resolved from the
@@ -23,9 +22,14 @@
 #      `scripts/package-linux.ts` (all formats: `.tar.gz`, AppImage,
 #      `.flatpak`, `.deb`, RPM, Arch `.pkg.tar.zst`), smoke-validates
 #      the artifacts, and uploads them plus build-time `SHA256SUMS`.
-#   4. `publish` -- needs `build` and `build-linux`; verifies every
-#      uploaded `SHA256SUMS`, merges them into one, and creates the
-#      GitHub Release. This is the only job with
+#   4. `build-macos` -- macos-latest (Apple silicon, `--arch universal`
+#      so one build runs on both Apple silicon and Intel):
+#      `scripts/generate.ts`, then `scripts/package-macos.ts`
+#      (`nsh package --target macos`, unsigned), smoke-validates the
+#      `.app` zip, and uploads it plus build-time `SHA256SUMS`.
+#   5. `publish` -- needs `build`, `build-linux`, and `build-macos`;
+#      verifies every uploaded `SHA256SUMS`, merges them into one, and
+#      creates the GitHub Release. This is the only job with
 #      `permissions: contents: write`.
 #
 # Artifacts are unsigned NSH native packages (no `.nshpkg`, no
@@ -33,6 +37,9 @@
 # maintainer key secret). The release still requires Syncthing on PATH;
 # Syncthing bundling was a headless-release feature and went with it.
 # No secrets are required.
+# The macOS `.app` is unsigned too: no `--sign` and no Apple
+# credentials, so no Hardened Runtime, timestamp, or notarisation (and
+# no Mac App Store `.pkg`); Gatekeeper warns on other Macs until then.
 name: Release
 
 on:
@@ -355,9 +362,106 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-macos:
+    name: build-macos (macos-${{ matrix.arch }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Apple silicon runner; `--arch universal` builds both the
+          # arm64 and x86_64 slices with the prebuilt runtime for a TSX
+          # app (no Rust toolchain / extra Rust target needed), so no
+          # Intel runner is required.
+          - os: macos-latest
+            arch: universal
+    steps:
+      # Full history + tags: package-macos.ts derives the patch from
+      # `git rev-list --count HEAD` and generate.ts resolves the release
+      # tag via `git describe` (version comes from package.json).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
+      - name: Set up NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Xcode Command Line Tools (ditto, file, shasum) are preinstalled
+      # on GitHub macOS runners; do not install them.
+      - name: Generate release metadata
+        run: pnpm run tsx -- scripts/generate.ts
+
+      # Derives version/build itself (major/minor from
+      # dist/release.json, patch from the commit count), runs
+      # `nsh package --target macos`, validates the `.app` bundle,
+      # archives it with `ditto`, renames to the canonical name, and
+      # writes release/SHA256SUMS. Unsigned: no `--sign`, no secrets.
+      - name: Package macOS release
+        run: pnpm run tsx -- scripts/package-macos.ts --arch ${{ matrix.arch }}
+
+      - name: Smoke-validate macOS artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Exactly one zip for this arch.
+          count="$(find release -maxdepth 1 -type f -name "syncdoodad-*-macos-${{ matrix.arch }}.zip" | wc -l)"
+          echo "macos-${{ matrix.arch }} zip: $count artifact(s)"
+          if [ "$count" -ne 1 ]; then
+            echo "expected exactly one syncdoodad-*-macos-${{ matrix.arch }}.zip in release/, found $count" >&2
+            exit 1
+          fi
+          zip="$(find release -maxdepth 1 -type f -name "syncdoodad-*-macos-${{ matrix.arch }}.zip" | head -n 1)"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          ditto -x -k "$zip" "$tmp"
+          # Structural only (no GUI launch): the extracted `.app` must
+          # carry the plist, the executable, and the NSH bundle.
+          for required in \
+            "$tmp/Sync Doodad.app/Contents/Info.plist" \
+            "$tmp/Sync Doodad.app/Contents/MacOS/Sync Doodad" \
+            "$tmp/Sync Doodad.app/Contents/Resources/nsh/bundle.nshc"; do
+            if [ ! -f "$required" ]; then
+              echo "missing $required in $zip" >&2
+              exit 1
+            fi
+          done
+          echo "app bundle OK: $zip"
+          file "$tmp/Sync Doodad.app/Contents/MacOS/Sync Doodad"
+          # `shasum -a 256` (not GNU `sha256sum`) on macOS runners.
+          (cd release && shasum -a 256 -c SHA256SUMS)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncdoodad-macos-${{ matrix.arch }}
+          path: |
+            release/syncdoodad-*-macos-${{ matrix.arch }}.zip
+            release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: publish
-    needs: [build, build-linux]
+    needs: [build, build-linux, build-macos]
     runs-on: ubuntu-latest
     # Only this job writes to the repository (creates the Release).
     permissions:
@@ -386,8 +490,8 @@ jobs:
           for dir in artifacts/syncdoodad-*; do
             (cd "$dir" && sha256sum -c SHA256SUMS)
             # Copy every regular artifact file except SHA256SUMS
-            # (Windows .zip/-setup.exe and all Linux formats, whose
-            # names are not all under one glob).
+            # (Windows .zip/-setup.exe, all Linux formats, and the
+            # macOS .zip, whose names are not all under one glob).
             for f in "$dir"/*; do
               [ -f "$f" ] || continue
               [ "$(basename "$f")" = "SHA256SUMS" ] && continue

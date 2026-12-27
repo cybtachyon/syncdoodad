@@ -77,7 +77,7 @@ script for it.
 
 ### Phase 3 — CI and documentation
 
- - [ ] [TASK-006-release-workflow-macos](./docs/PLAN-macos-release-TASK-006-release-workflow-macos.md)
+ - [x] [TASK-006-release-workflow-macos](./docs/PLAN-macos-release-TASK-006-release-workflow-macos.md)
  - [ ] [TASK-007-doc-sync](./docs/PLAN-macos-release-TASK-007-doc-sync.md)
  - [ ] [TASK-008-final-verification](./docs/PLAN-macos-release-TASK-008-final-verification.md)
 
