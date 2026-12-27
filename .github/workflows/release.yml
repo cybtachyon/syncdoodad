@@ -1,10 +1,10 @@
 # Release for Sync Doodad.
 #
-# Windows-only NSH native release. The headless (JS-bundle) release path
-# was dropped entirely: `scripts/compile.ts` and
-# `scripts/build-release.ts` are no longer run by this workflow (the
-# scripts stay in the repo, unused by releases). Linux/macOS binary
-# packaging is deferred to a later turn.
+# Windows + Linux NSH native release, all Linux formats. The headless
+# (JS-bundle) release path was dropped entirely: `scripts/compile.ts`
+# and `scripts/build-release.ts` are no longer run by this workflow
+# (the scripts stay in the repo, unused by releases). macOS binary
+# packaging is not built by this workflow.
 #
 # Triggers: pushing a `v*` tag, or a manual `workflow_dispatch` with a
 # `tag` input (the tag must already exist; `ref` is resolved from the
@@ -18,9 +18,15 @@
 #      `scripts/package-windows.ts` (`nsh package --target windows`),
 #      uploading the `.zip`, `-setup.exe`, and build-time `SHA256SUMS`
 #      as an artifact.
-#   3. `publish` -- needs `build`; verifies every uploaded `SHA256SUMS`,
-#      merges them into one, and creates the GitHub Release. This is
-#      the only job with `permissions: contents: write`.
+#   3. `build-linux` -- ubuntu-24.04 (x86_64) + ubuntu-24.04-arm
+#      (aarch64): `scripts/generate.ts`, then
+#      `scripts/package-linux.ts` (all formats: `.tar.gz`, AppImage,
+#      `.flatpak`, `.deb`, RPM, Arch `.pkg.tar.zst`), smoke-validates
+#      the artifacts, and uploads them plus build-time `SHA256SUMS`.
+#   4. `publish` -- needs `build` and `build-linux`; verifies every
+#      uploaded `SHA256SUMS`, merges them into one, and creates the
+#      GitHub Release. This is the only job with
+#      `permissions: contents: write`.
 #
 # Artifacts are unsigned NSH native packages (no `.nshpkg`, no
 # Ed25519 signing -- signing is a documented follow-up needing a
@@ -186,9 +192,172 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-linux:
+    name: build-linux (linux-${{ matrix.arch }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    env:
+      # Pinned appimagetool release (latest versioned release, verified
+      # 2026-12-27 via the GitHub API for AppImage/appimagetool; the
+      # `continuous` tag is a rolling build, not a version, so do not
+      # substitute it). The install step verifies the download's
+      # SHA-256 against the digests published with this release.
+      APPIMAGETOOL_VERSION: "1.9.1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+    steps:
+      # Full history + tags: package-linux.ts derives the patch from
+      # `git rev-list --count HEAD` and generate.ts resolves the release
+      # tag via `git describe` (version comes from package.json).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
+      - name: Set up NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # GTK 4 / WebKitGTK 6.0 dev packages for `nsh package --target
+      # linux` on the Ubuntu 24.04 (glibc) base; `zstd`/`file` for
+      # smoke validation; `flatpak` + `flatpak-builder` because a real
+      # .flatpak bundle is required (no manifest-only fallback);
+      # `rpm` for the RPM smoke checks and `libarchive-tools`
+      # (bsdtar) for the Arch package listing.
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev clang pkg-config zstd file flatpak flatpak-builder rpm libarchive-tools
+
+      - name: Add Flathub remote
+        run: flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+      # Pinned per-arch AppImage; `nsh package --format appimage` finds
+      # it on PATH (also exported via NSH_APPIMAGETOOL). Runners have
+      # no FUSE, so APPIMAGE_EXTRACT_AND_RUN=1 is set on the packaging
+      # (and smoke-validation) steps.
+      - name: Install appimagetool (pinned)
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            x86_64)
+              asset="appimagetool-x86_64.AppImage"
+              expected="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+              ;;
+            aarch64)
+              asset="appimagetool-aarch64.AppImage"
+              expected="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158"
+              ;;
+            *)
+              echo "unsupported arch: ${{ matrix.arch }}" >&2
+              exit 1
+              ;;
+          esac
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/$asset"
+          echo "$expected  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          echo "NSH_APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool" --appimage-version
+
+      - name: Generate release metadata
+        run: pnpm run tsx -- scripts/generate.ts
+
+      # Default --formats: tar.gz, appimage, flatpak, deb, rpm, arch.
+      # deb/RPM keep NSH's native names; all other formats use the
+      # canonical syncdoodad-<version>-linux-<arch>.* names. Fails the
+      # run if flatpak-builder produces no real .flatpak bundle.
+      - name: Package Linux release
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm run tsx -- scripts/package-linux.ts --arch ${{ matrix.arch }}
+
+      - name: Smoke-validate Linux artifacts
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          # Exactly one artifact of each expected format.
+          for ext in '.tar.gz' '.AppImage' '.flatpak' '.deb' '.rpm' '.pkg.tar.zst'; do
+            count="$(find release -maxdepth 1 -type f -name "*$ext" | wc -l)"
+            echo "$ext: $count artifact(s)"
+            if [ "$count" -ne 1 ]; then
+              echo "expected exactly one *$ext in release/, found $count" >&2
+              exit 1
+            fi
+          done
+          # `file` on every published artifact (excluding SHA256SUMS).
+          for f in release/*; do
+            [ -f "$f" ] || continue
+            [ "$(basename "$f")" = "SHA256SUMS" ] && continue
+            file "$f"
+          done
+          for f in release/*.tar.gz; do
+            tar -tzf "$f" >/dev/null
+            echo "tar.gz OK: $f"
+          done
+          for f in release/*.AppImage; do
+            "$f" --appimage-version
+            echo "AppImage OK: $f"
+          done
+          for f in release/*.pkg.tar.zst; do
+            bsdtar -tf "$f" | grep -qx '\.PKGINFO'
+            echo "Arch package OK: $f (.PKGINFO present)"
+          done
+          for f in release/*.deb; do
+            dpkg-deb -I "$f" >/dev/null
+            echo "deb OK: $f"
+          done
+          for f in release/*.rpm; do
+            rpm -qip "$f" >/dev/null
+            rpm -qlp "$f" >/dev/null
+            echo "RPM OK: $f"
+          done
+          # Flatpak: package-linux.ts already fails the run without a
+          # real .flatpak bundle (no manifest-only fallback); the
+          # exactly-one check and `file` above cover the rest.
+          echo "flatpak OK: $(ls release/*.flatpak)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: syncdoodad-linux-${{ matrix.arch }}
+          # deb/RPM keep NSH's native names, so they need explicit
+          # globs alongside the canonical *-linux-<arch>.* family.
+          path: |
+            release/syncdoodad-*-linux-${{ matrix.arch }}.*
+            release/syncdoodad_*_*.deb
+            release/syncdoodad-*-1.${{ matrix.arch }}.rpm
+            release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: publish
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     # Only this job writes to the repository (creates the Release).
     permissions:
@@ -216,8 +385,13 @@ jobs:
           mkdir -p release
           for dir in artifacts/syncdoodad-*; do
             (cd "$dir" && sha256sum -c SHA256SUMS)
-            for f in "$dir"/*.zip "$dir"/*.exe; do
-              [ -e "$f" ] && cp "$f" release/
+            # Copy every regular artifact file except SHA256SUMS
+            # (Windows .zip/-setup.exe and all Linux formats, whose
+            # names are not all under one glob).
+            for f in "$dir"/*; do
+              [ -f "$f" ] || continue
+              [ "$(basename "$f")" = "SHA256SUMS" ] && continue
+              cp "$f" release/
             done
           done
           : > SHA256SUMS
@@ -237,6 +411,5 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
           files: |
-            release/*.zip
-            release/*.exe
+            release/*
             SHA256SUMS

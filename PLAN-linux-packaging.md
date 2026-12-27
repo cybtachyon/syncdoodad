@@ -75,7 +75,7 @@ Answers recorded below after the questionnaire.
 
 ### Phase 3 — CI & refactor review
 
-- [ ] [TASK-006-release-yml-linux-job](./docs/PLAN-linux-packaging-TASK-006-release-yml-linux-job.md)
+- [x] [TASK-006-release-yml-linux-job](./docs/PLAN-linux-packaging-TASK-006-release-yml-linux-job.md)
 - [ ] [TASK-007-refactor-review](./docs/PLAN-linux-packaging-TASK-007-refactor-review.md)
 
 ### Phase 4 — Documentation & final verification
