@@ -71,7 +71,7 @@ Answers recorded below after the questionnaire.
 
 - [x] [TASK-003-package-linux-core](./docs/PLAN-linux-packaging-TASK-003-package-linux-core.md)
 - [x] [TASK-004-arch-pkg-tar-zst](./docs/PLAN-linux-packaging-TASK-004-arch-pkg-tar-zst.md)
-- [ ] [TASK-005-linux-tests](./docs/PLAN-linux-packaging-TASK-005-linux-tests.md)
+- [x] [TASK-005-linux-tests](./docs/PLAN-linux-packaging-TASK-005-linux-tests.md)
 
 ### Phase 3 — CI & refactor review
 
