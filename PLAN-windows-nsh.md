@@ -103,5 +103,5 @@ push) so future developers can power the workflow.
 
 ### Phase 3 — End-to-end verification
 
-- [ ] [TASK-006-e2e-windows-verify](./docs/PLAN-windows-nsh-TASK-006-e2e-windows-verify.md)
+- [x] [TASK-006-e2e-windows-verify](./docs/PLAN-windows-nsh-TASK-006-e2e-windows-verify.md)
 - [ ] [TASK-007-refactor-phases-2-3](./docs/PLAN-windows-nsh-TASK-007-refactor-phases-2-3.md)

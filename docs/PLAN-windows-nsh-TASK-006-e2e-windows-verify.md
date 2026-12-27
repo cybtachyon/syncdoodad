@@ -33,12 +33,12 @@ what ran:
 
 ## Definition of Done
 
-- [ ] Real `nsh package` + Inno Setup 6 compile produced both
+- [x] Real `nsh package` + Inno Setup 6 compile produced both
       canonical artifacts, or the failure is recorded verbatim with
       the step that failed and no fake artifacts are committed.
-- [ ] `SHA256SUMS` verification passes over both artifacts.
-- [ ] Full gate list above passes (or any exception is recorded with
+- [x] `SHA256SUMS` verification passes over both artifacts.
+- [x] Full gate list above passes (or any exception is recorded with
       its reason, not hidden).
-- [ ] Generated `release/`, `.nsh/` outputs are not committed
+- [x] Generated `release/`, `.nsh/` outputs are not committed
       (gitignored — verify with `git status`).
-- [ ] Committed (task checkbox checked in `PLAN-windows-nsh.md`).
+- [x] Committed (task checkbox checked in `PLAN-windows-nsh.md`).

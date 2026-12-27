@@ -271,9 +271,16 @@ export function expectedZipEntries(appName: string): string[] {
   return [`${appName}.exe`, "nsh/bundle.nshc", "nsh/app.json"];
 }
 
-/** Throw unless `entryNames` contains every entry of `expectedZipEntries`. */
+/**
+ * Throw unless `entryNames` contains every entry of `expectedZipEntries`.
+ * Real `nsh package` 0.10.1 nests the payload under a top-level
+ * `<Name>/` folder in the zip; a single leading `<Name>/` prefix is
+ * stripped before checking so both layouts validate.
+ */
 export function validateZipEntries(entryNames: readonly string[], appName: string): void {
-  const missing = expectedZipEntries(appName).filter((entry) => !entryNames.includes(entry));
+  const prefix = `${appName}/`;
+  const normalized = entryNames.map((entry) => (entry.startsWith(prefix) ? entry.slice(prefix.length) : entry));
+  const missing = expectedZipEntries(appName).filter((entry) => !normalized.includes(entry));
   if (missing.length > 0) {
     throw new Error(
       `packaged zip is missing required entries: ${missing.join(", ")} ` +

@@ -318,6 +318,24 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
     );
   });
 
+  it("validateZipEntries accepts the <Name>/ top-level folder real nsh package writes", () => {
+    validateZipEntries(
+      [
+        "Sync Doodad/",
+        "Sync Doodad/Sync Doodad.exe",
+        "Sync Doodad/nsh/",
+        "Sync Doodad/nsh/app.json",
+        "Sync Doodad/nsh/bundle.nshc",
+        "Sync Doodad/nsh/capabilities.json",
+      ],
+      APP_NAME,
+    );
+    assert.throws(
+      () => validateZipEntries(["Sync Doodad/Sync Doodad.exe", "Sync Doodad/nsh/app.json"], APP_NAME),
+      /missing required entries.*nsh\/bundle\.nshc/,
+    );
+  });
+
   it("validateIssArch accepts the matching token and rejects the other", () => {
     validateIssArch(issText("x64compatible"), "x64");
     validateIssArch(issText("arm64"), "arm64");
