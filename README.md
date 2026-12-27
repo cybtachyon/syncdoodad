@@ -31,8 +31,9 @@ Implemented and tested:
 - **Syncthing sidecar** — spawned on an ephemeral loopback port,
   driven over the REST API (`/rest/events`), with pause-on-launch /
   unpause-after-extract and orphan-safe shutdown.
-- **Release pipeline** — unsigned, single-file JS-bundle archives
-  (`syncdoodad-0.1.0-<os>-<arch>.zip` / `.tar.gz`) with `SHA256SUMS`.
+- **Release pipeline** — unsigned Windows NSH native zip + Inno Setup 6
+  installer (x64 and arm64) with `SHA256SUMS`; see
+  [Releasing](#releasing).
 
 Not shipped in 0.1.0 (roadmap, not features):
 
@@ -129,14 +130,97 @@ node syncdoodad.mjs watch
 
 ## What is in a release
 
-- Windows: `syncdoodad-0.1.0-windows-<arch>.zip`; Linux and macOS:
-  `syncdoodad-0.1.0-<linux|darwin>-<arch>.tar.gz`, plus one merged
-  `SHA256SUMS`.
-- Built by `scripts/generate.ts` → `scripts/compile.ts` →
-  `scripts/build-release.ts` and published by
-  `.github/workflows/release.yml` on a `v*` tag. All artifacts are
-  **unsigned**; `.nshpkg` signing is deferred until a maintainer key
-  exists.
+- Windows only: `syncdoodad-<version>-windows-x64.zip` and
+  `syncdoodad-<version>-windows-x64-setup.exe` (from `windows-latest`),
+  plus the same pair for `arm64` (from `windows-11-arm`), and one merged
+  `SHA256SUMS`. The zip contains the native `Sync Doodad.exe` beside its
+  `nsh/` bundle; the `-setup.exe` is the Inno Setup 6 installer.
+- Built by `scripts/generate.ts` → `scripts/package-windows.ts`
+  (`nsh package --target windows`) and published by
+  `.github/workflows/release.yml` on a `v*` tag (or by manual
+  `workflow_dispatch` for an existing tag). The headless JS-bundle
+  archives (`scripts/compile.ts` → `scripts/build-release.ts`) are no
+  longer built by the release workflow, and Linux/macOS binary
+  packaging is deferred — there are no Linux/macOS artifacts yet. All
+  artifacts are **unsigned**; `.nshpkg` signing is deferred until a
+  maintainer key exists. Releases require Syncthing on `PATH`; it is
+  not bundled.
+
+## Releasing
+
+Releases are Windows-only and unsigned. The version is combinatorial:
+major and minor come from `package.json`, and the patch is automatic.
+Only a maintainer pushes a release tag.
+
+### Prerequisites
+
+- Windows, with `pnpm install` done.
+- NSH 0.10.1 (pinned in `mise.toml`; CI installs it via
+  `native-shell/setup-nsh@v1`).
+- Inno Setup 6, pinned to 6.7.3:
+
+  ```powershell
+  winget install --exact --id JRSoftware.InnoSetup --version 6.7.3
+  ```
+
+- A Windows runner for the dry run below; in CI the build jobs run on
+  `windows-latest` (x64) and `windows-11-arm` (arm64).
+
+### How versioning works
+
+Bump **major/minor only** in `package.json` (and `nsh.json`
+`version`/`build` if they diverge). `scripts/generate.ts` copies the
+`package.json` version into `dist/release.json`, and
+`scripts/package-windows.ts` derives the rest:
+
+- **patch** = `git rev-list --count HEAD` (the commit count) — never
+  hand-edit a patch number.
+- Effective `--app-version` = `<major>.<minor>.<commitCount>`.
+- `--build` = `((major * 100) + minor) * 10000 + patch`; the patch must
+  stay below 10000.
+
+Example: `package.json` `0.2.0` at commit count 42 → release `0.2.42`.
+
+### Local dry run
+
+```powershell
+pnpm run tsx -- scripts/generate.ts
+pnpm run tsx -- scripts/package-windows.ts --arch x64
+```
+
+This writes `release/syncdoodad-<version>-windows-x64.zip`,
+`release/syncdoodad-<version>-windows-x64-setup.exe`, and
+`release/SHA256SUMS`. Verify the checksums from inside `release/`
+(`sha256sum -c SHA256SUMS`, or compare with `Get-FileHash` on
+Windows) before publishing.
+
+### Publishing
+
+1. Commit and push `main`.
+2. Compute the commit count first, then create an annotated tag named
+   exactly `v<major>.<minor>.<commitCount>` — the tag name must match
+   the combinatorial version:
+
+   ```powershell
+   git rev-list --count HEAD
+   git tag -a v0.2.42 -m "Release 0.2.42"
+   git push origin v0.2.42
+   ```
+
+   (Example only: use the actual major/minor and the count from step 2.)
+
+   Pushing a `v*` tag triggers `.github/workflows/release.yml`. As an
+   alternative, run the workflow manually (`workflow_dispatch`) and
+   enter an existing tag — the tag must already exist.
+
+What the workflow publishes: a `verify` job (`scripts/verify.ts
+--strict`), then per-arch Windows builds (`scripts/generate.ts`, Inno
+Setup 6 6.7.3, `scripts/package-windows.ts --arch x64|arm64`), then a
+`publish` job only that verifies and merges every `SHA256SUMS` and
+creates the GitHub Release with the Windows x64 and arm64 zips and
+`-setup.exe` installers plus the merged `SHA256SUMS`. Artifacts are
+unsigned (no `.nshpkg`, no signing); Linux/macOS binary packaging is
+deferred, so no Linux/macOS artifacts are published.
 
 ## Development
 

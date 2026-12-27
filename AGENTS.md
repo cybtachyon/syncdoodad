@@ -212,12 +212,20 @@ matrix): frozen-lockfile install, `check`, `test`, `cargo test`,
 `nsh test` (both `nsh test` and `nsh test plugins/wow/settings.test.tsx`,
 unguarded), `lint`, `prek run --all-files` (prek installed via pip/uv).
 `.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
-verify job (`scripts/verify.ts --strict`) → per-OS build jobs
-(`scripts/generate.ts`, `compile.ts`, `build-release.ts`, artifacts
-uploaded) → publish job only (creates the GitHub Release from
-`SHA256SUMS`-verified artifacts). Artifacts are unsigned JS-bundle
-archives (no `.nshpkg`). Pushing the `v0.1.0` tag is a TASK-015
-decision — do not tag as part of ordinary tasks.
+verify job (`scripts/verify.ts --strict`) → Windows build jobs
+(`windows-latest` x64 + `windows-11-arm` arm64: `scripts/generate.ts`,
+Inno Setup 6 6.7.3, `scripts/package-windows.ts --arch <arch>` running
+`nsh package --target windows`, artifacts uploaded) → publish job only
+(verifies and merges `SHA256SUMS`, creates the GitHub Release). Artifacts
+are unsigned Windows NSH native zips + Inno Setup 6 `-setup.exe`
+installers (no `.nshpkg`). Combinatorial versioning: major/minor from
+`package.json` via `generate.ts` → `dist/release.json`, patch =
+`git rev-list --count HEAD`, `--build` = `((major * 100) + minor) *
+10000 + patch`; the tag must be `v<major>.<minor>.<commitCount>`.
+`workflow_dispatch` takes an existing tag. The headless
+`compile.ts` → `build-release.ts` JS-bundle archives are dropped from
+releases; Linux/macOS binary packaging is deferred. Pushing a `v*` tag
+is a maintainer decision — do not tag as part of ordinary tasks.
 
 ## Gotchas
 
