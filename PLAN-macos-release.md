@@ -67,7 +67,7 @@ script for it.
 ### Phase 1 — Foundations: icon and ignore hygiene
 
  - [x] [TASK-001-app-icon](./docs/PLAN-macos-release-TASK-001-app-icon.md)
- - [ ] [TASK-002-idea-gitignore](./docs/PLAN-macos-release-TASK-002-idea-gitignore.md)
+ - [x] [TASK-002-idea-gitignore](./docs/PLAN-macos-release-TASK-002-idea-gitignore.md)
 
 ### Phase 2 — macOS packaging script
 

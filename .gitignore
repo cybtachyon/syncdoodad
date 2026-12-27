@@ -184,6 +184,9 @@ Temporary Items
 .apdisk
 
 ### Sync Doodad
+.idea/*.xml
+!.idea/modules.xml
+!.idea/vcs.xml
 node_modules/
 dist/
 release/
