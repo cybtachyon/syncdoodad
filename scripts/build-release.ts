@@ -33,6 +33,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { WOW_MANIFEST } from "../plugins/wow/manifest.js";
+import { forEachFlag } from "./cli-args.js";
 import {
   fetchSyncthingBinary,
   isReleaseArch,
@@ -85,36 +86,25 @@ export function parseBuildReleaseArgs(
     bundleSyncthing: env["BUNDLE_SYNTCHING"] === "1",
     keepStaging: false,
   };
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index] as string;
-    const equals = token.indexOf("=");
-    const name = equals === -1 ? token : token.slice(0, equals);
-    const inline = equals === -1 ? undefined : token.slice(equals + 1);
-    const takeValue = (): string => {
-      if (inline !== undefined) return inline;
-      const next = argv[index + 1];
-      if (next === undefined) throw new Error(`${name} requires a value`);
-      index++;
-      return next;
-    };
-    switch (name) {
+  forEachFlag(argv, (flag) => {
+    switch (flag.name) {
       case "--os": {
-        const value = takeValue();
+        const value = flag.takeValue();
         if (!isReleaseOs(value)) throw new Error(`invalid --os ${JSON.stringify(value)}`);
         parsed.os = value;
         break;
       }
       case "--arch": {
-        const value = takeValue();
+        const value = flag.takeValue();
         if (!isReleaseArch(value)) throw new Error(`invalid --arch ${JSON.stringify(value)}`);
         parsed.arch = value;
         break;
       }
       case "--out-dir":
-        parsed.outDir = takeValue();
+        parsed.outDir = flag.takeValue();
         break;
       case "--version":
-        parsed.version = takeValue();
+        parsed.version = flag.takeValue();
         break;
       case "--bundle-syncthing":
         parsed.bundleSyncthing = true;
@@ -123,10 +113,10 @@ export function parseBuildReleaseArgs(
         parsed.keepStaging = true;
         break;
       case "--syncthing-version":
-        parsed.syncthingVersion = takeValue();
+        parsed.syncthingVersion = flag.takeValue();
         break;
       case "--syncthing-base-url":
-        parsed.syncthingBaseUrl = takeValue();
+        parsed.syncthingBaseUrl = flag.takeValue();
         break;
       case "--help":
       case "-h":
@@ -134,9 +124,9 @@ export function parseBuildReleaseArgs(
           "usage: build-release [--os windows|linux|darwin] [--arch x64|arm64|ia32] [--version X] [--out-dir DIR] [--bundle-syncthing] [--syncthing-version V] [--syncthing-base-url URL]",
         );
       default:
-        throw new Error(`unknown argument: ${token}`);
+        throw new Error(`unknown argument: ${flag.raw}`);
     }
-  }
+  });
   return parsed;
 }
 

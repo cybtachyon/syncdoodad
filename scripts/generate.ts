@@ -17,6 +17,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { forEachFlag } from "./cli-args.js";
+
 export interface ReleaseInfo {
   version: string;
   tag: string;
@@ -114,36 +116,25 @@ export function parseGenerateArgs(argv: readonly string[]): GenerateArgs {
     changelog: "CHANGELOG.md",
     packagePath: "package.json",
   };
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index] as string;
-    const equals = token.indexOf("=");
-    const name = equals === -1 ? token : token.slice(0, equals);
-    const inline = equals === -1 ? undefined : token.slice(equals + 1);
-    const takeValue = (): string => {
-      if (inline !== undefined) return inline;
-      const next = argv[index + 1];
-      if (next === undefined) throw new Error(`${name} requires a value`);
-      index++;
-      return next;
-    };
-    switch (name) {
+  forEachFlag(argv, (flag) => {
+    switch (flag.name) {
       case "--version":
-        parsed.version = takeValue();
+        parsed.version = flag.takeValue();
         break;
       case "--tag":
-        parsed.tag = takeValue();
+        parsed.tag = flag.takeValue();
         break;
       case "--allow-no-notes":
         parsed.allowNoNotes = true;
         break;
       case "--out-dir":
-        parsed.outDir = takeValue();
+        parsed.outDir = flag.takeValue();
         break;
       case "--changelog":
-        parsed.changelog = takeValue();
+        parsed.changelog = flag.takeValue();
         break;
       case "--package":
-        parsed.packagePath = takeValue();
+        parsed.packagePath = flag.takeValue();
         break;
       case "--help":
       case "-h":
@@ -151,9 +142,9 @@ export function parseGenerateArgs(argv: readonly string[]): GenerateArgs {
           "usage: generate [--version X] [--tag Y] [--allow-no-notes] [--out-dir DIR] [--changelog FILE] [--package FILE]",
         );
       default:
-        throw new Error(`unknown argument: ${token}`);
+        throw new Error(`unknown argument: ${flag.raw}`);
     }
-  }
+  });
   return parsed;
 }
 

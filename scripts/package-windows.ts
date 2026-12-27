@@ -50,7 +50,23 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { writeSha256sums, zipEntryNames } from "./build-release.js";
+import { forEachFlag } from "./cli-args.js";
 import { defaultGitRunner, type GitRunner } from "./generate.js";
+
+/** Default output directory (parser default and `packageWindows` fallback). */
+export const DEFAULT_OUT_DIR = "release";
+/** Default `nsh package -o` directory (parser default and fallback). */
+export const DEFAULT_NSH_OUT = ".nsh/out";
+/** File name of the Inno Setup 6 compiler, as probed on PATH / by default. */
+export const ISCC_EXE = "ISCC.exe";
+/** Inno Setup 6 release pinned for the install hint (see PLAN decisions). */
+export const INNO_SETUP_VERSION = "6.7.3";
+/** winget package id for Inno Setup 6. */
+export const INNO_SETUP_WINGET_ID = "JRSoftware.InnoSetup";
+/** `minor` (and `major`) are packed at this stride in combinatorial builds. */
+const BUILD_MAJOR_MINOR_STRIDE = 100;
+/** Patch (commit count) must stay below this to fit the build number. */
+const MAX_PATCH_EXCLUSIVE = 10_000;
 
 /* ------------------------------------------------------------------ */
 /* Argument / platform helpers                                         */
@@ -82,40 +98,29 @@ export interface PackageWindowsArgs {
 export function parsePackageWindowsArgs(argv: readonly string[]): PackageWindowsArgs {
   const parsed: PackageWindowsArgs = {
     arch: defaultPackageWindowsArch(),
-    outDir: "release",
-    nshOut: ".nsh/out",
+    outDir: DEFAULT_OUT_DIR,
+    nshOut: DEFAULT_NSH_OUT,
     keepNshOut: false,
   };
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index] as string;
-    const equals = token.indexOf("=");
-    const name = equals === -1 ? token : token.slice(0, equals);
-    const inline = equals === -1 ? undefined : token.slice(equals + 1);
-    const takeValue = (): string => {
-      if (inline !== undefined) return inline;
-      const next = argv[index + 1];
-      if (next === undefined) throw new Error(`${name} requires a value`);
-      index++;
-      return next;
-    };
-    switch (name) {
+  forEachFlag(argv, (flag) => {
+    switch (flag.name) {
       case "--arch": {
-        const value = takeValue();
+        const value = flag.takeValue();
         if (!isPackageWindowsArch(value)) throw new Error(`invalid --arch ${JSON.stringify(value)}`);
         parsed.arch = value;
         break;
       }
       case "--out-dir":
-        parsed.outDir = takeValue();
+        parsed.outDir = flag.takeValue();
         break;
       case "--nsh-out":
-        parsed.nshOut = takeValue();
+        parsed.nshOut = flag.takeValue();
         break;
       case "--entry":
-        parsed.entry = takeValue();
+        parsed.entry = flag.takeValue();
         break;
       case "--iscc":
-        parsed.iscc = takeValue();
+        parsed.iscc = flag.takeValue();
         break;
       case "--keep-nsh-out":
         parsed.keepNshOut = true;
@@ -126,9 +131,9 @@ export function parsePackageWindowsArgs(argv: readonly string[]): PackageWindows
           "usage: package-windows [--arch x64|arm64] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--iscc PATH] [--keep-nsh-out]",
         );
       default:
-        throw new Error(`unknown argument: ${token}`);
+        throw new Error(`unknown argument: ${flag.raw}`);
     }
-  }
+  });
   return parsed;
 }
 
@@ -162,15 +167,15 @@ export function computeCombinatorialVersion(
       throw new Error(`${label} must be a non-negative integer, got ${value}`);
     }
   }
-  if (commitCount >= 10000) {
+  if (commitCount >= MAX_PATCH_EXCLUSIVE) {
     throw new Error(
-      `patch (commit count) ${commitCount} >= 10000 does not fit the combinatorial build number; ` +
+      `patch (commit count) ${commitCount} >= ${MAX_PATCH_EXCLUSIVE} does not fit the combinatorial build number; ` +
         "split the history or rebase the version scheme",
     );
   }
   return {
     version: `${major}.${minor}.${commitCount}`,
-    build: ((major * 100) + minor) * 10000 + commitCount,
+    build: ((major * BUILD_MAJOR_MINOR_STRIDE) + minor) * MAX_PATCH_EXCLUSIVE + commitCount,
   };
 }
 
@@ -185,14 +190,22 @@ export function parseReleaseVersion(version: string): { major: number; minor: nu
   return { major: Number.parseInt(match[1] as string, 10), minor: Number.parseInt(match[2] as string, 10) };
 }
 
-async function readMajorMinor(rootDir: string): Promise<{ major: number; minor: number }> {
-  const releaseJsonPath = join(rootDir, "dist", "release.json");
+/**
+ * Read and JSON-parse `path`, which must contain an object. `label` is the
+ * display name used in errors; `notFoundHint` is appended to the
+ * read-failure message (e.g. the prerequisite command).
+ */
+async function readJsonObject(
+  path: string,
+  label: string,
+  notFoundHint: string,
+): Promise<Record<string, unknown>> {
   let text: string;
   try {
-    text = await readFile(releaseJsonPath, "utf8");
+    text = await readFile(path, "utf8");
   } catch (error) {
     throw new Error(
-      `dist/release.json not found (run scripts/generate.ts first): ${error instanceof Error ? error.message : String(error)}`,
+      `${label} not found${notFoundHint}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
@@ -200,47 +213,53 @@ async function readMajorMinor(rootDir: string): Promise<{ major: number; minor: 
   try {
     parsed = JSON.parse(text) as unknown;
   } catch (error) {
-    throw new Error(`dist/release.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
+    throw new Error(`${label} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
     });
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("dist/release.json must contain a JSON object");
+    throw new Error(`${label} must contain a JSON object`);
   }
-  const version = (parsed as Record<string, unknown>)["version"];
-  if (typeof version !== "string" || version === "") {
-    throw new Error('dist/release.json has no non-empty "version" string');
+  return parsed as Record<string, unknown>;
+}
+
+/** Non-empty string field of a JSON object read by {@link readJsonObject}. */
+function requireStringField(object: Record<string, unknown>, path: string, field: string): string {
+  const value = object[field];
+  if (typeof value !== "string" || value === "") {
+    throw new Error(`${path} has no non-empty "${field}" string`);
   }
-  return parseReleaseVersion(version);
+  return value;
+}
+
+async function readMajorMinor(rootDir: string): Promise<{ major: number; minor: number }> {
+  const path = join(rootDir, "dist", "release.json");
+  const releaseJson = await readJsonObject(path, "dist/release.json", " (run scripts/generate.ts first)");
+  return parseReleaseVersion(requireStringField(releaseJson, "dist/release.json", "version"));
 }
 
 async function readAppName(rootDir: string): Promise<string> {
-  const nshJsonPath = join(rootDir, "nsh.json");
-  let text: string;
-  try {
-    text = await readFile(nshJsonPath, "utf8");
-  } catch (error) {
-    throw new Error(
-      `nsh.json not found at the repository root: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+  const path = join(rootDir, "nsh.json");
+  const nshJson = await readJsonObject(path, "nsh.json", " at the repository root");
+  return requireStringField(nshJson, "nsh.json", "name");
+}
+
+/**
+ * Derive the full combinatorial version: major/minor from
+ * `dist/release.json`, patch from `git rev-list --count HEAD` via `gitRun`.
+ */
+async function derivePackageVersion(
+  rootDir: string,
+  gitRun: GitRunner,
+): Promise<{ major: number; minor: number; patch: number; version: string; build: number }> {
+  const { major, minor } = await readMajorMinor(rootDir);
+  const countText = gitRun(["rev-list", "--count", "HEAD"]).trim();
+  if (!/^\d+$/.test(countText)) {
+    throw new Error(`git rev-list --count HEAD returned a non-numeric commit count: ${JSON.stringify(countText)}`);
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    throw new Error(`nsh.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
-      cause: error,
-    });
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error("nsh.json must contain a JSON object");
-  }
-  const name = (parsed as Record<string, unknown>)["name"];
-  if (typeof name !== "string" || name === "") {
-    throw new Error('nsh.json has no non-empty "name" string');
-  }
-  return name;
+  const patch = Number.parseInt(countText, 10);
+  const { version, build } = computeCombinatorialVersion(major, minor, patch);
+  return { major, minor, patch, version, build };
 }
 
 /* ------------------------------------------------------------------ */
@@ -261,13 +280,6 @@ export function validateZipEntries(entryNames: readonly string[], appName: strin
         `(found: ${entryNames.join(", ") || "none"})`,
     );
   }
-}
-
-/** Read a packaged zip and validate its entry list against `appName`. */
-export async function validatePackagedZip(zipPath: string, appName: string): Promise<string[]> {
-  const entryNames = zipEntryNames(await readFile(zipPath));
-  validateZipEntries(entryNames, appName);
-  return entryNames;
 }
 
 /**
@@ -335,13 +347,13 @@ export function findIscc(probes: IsccProbes = {}): string | undefined {
   if (fromEnv !== undefined && fromEnv !== "" && exists(fromEnv)) {
     return fromEnv;
   }
-  const fromPath = which("ISCC.exe");
+  const fromPath = which(ISCC_EXE);
   if (fromPath !== undefined && fromPath !== "") {
     return fromPath;
   }
   const localAppData = probes.localAppData ?? env["LOCALAPPDATA"];
   if (localAppData !== undefined && localAppData !== "") {
-    const candidate = join(localAppData, "Programs", "Inno Setup 6", "ISCC.exe");
+    const candidate = join(localAppData, "Programs", "Inno Setup 6", ISCC_EXE);
     if (exists(candidate)) {
       return candidate;
     }
@@ -350,7 +362,41 @@ export function findIscc(probes: IsccProbes = {}): string | undefined {
 }
 
 const ISCC_INSTALL_HINT =
-  "winget install --exact --id JRSoftware.InnoSetup --version 6.7.3";
+  `winget install --exact --id ${INNO_SETUP_WINGET_ID} --version ${INNO_SETUP_VERSION}`;
+
+/** `IsccProbes` for {@link findIscc} assembled from a `PackageWindowsDeps`. */
+function isccProbesFromDeps(deps: PackageWindowsDeps): IsccProbes {
+  return {
+    ...(deps.which !== undefined ? { which: deps.which } : {}),
+    ...(deps.exists !== undefined ? { exists: deps.exists } : {}),
+    ...(deps.env !== undefined ? { env: deps.env } : {}),
+  };
+}
+
+/**
+ * Resolve the ISCC.exe to compile the installer with: an explicit
+ * `--iscc` path (must exist), or `findIscc` over the injected probes.
+ * Throws with the pinned Inno Setup 6 install hint when absent.
+ */
+function resolveIsccPath(iscc: string | undefined, deps: PackageWindowsDeps): string {
+  if (iscc !== undefined) {
+    if (!(deps.exists ?? existsSync)(iscc)) {
+      throw new Error(
+        `${ISCC_EXE} not found at --iscc path ${JSON.stringify(iscc)}; ` +
+          `install Inno Setup 6 with: ${ISCC_INSTALL_HINT}`,
+      );
+    }
+    return iscc;
+  }
+  const found = findIscc(isccProbesFromDeps(deps));
+  if (found === undefined) {
+    throw new Error(
+      `${ISCC_EXE} not found (checked $ISCC, PATH, and %LOCALAPPDATA%\\Programs\\Inno Setup 6); ` +
+        `install Inno Setup 6 with: ${ISCC_INSTALL_HINT}`,
+    );
+  }
+  return found;
+}
 
 /* ------------------------------------------------------------------ */
 /* Injectable command runner                                           */
@@ -447,6 +493,81 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** The three artifacts `nsh package` is expected to write into `nshOutDir`. */
+interface GeneratedArtifacts {
+  zip: string;
+  iss: string;
+  setup: string;
+}
+
+function generatedArtifactPaths(nshOutDir: string, appName: string): GeneratedArtifacts {
+  return {
+    zip: join(nshOutDir, `${appName}.zip`),
+    iss: join(nshOutDir, `${appName}.iss`),
+    setup: join(nshOutDir, `${appName}-setup.exe`),
+  };
+}
+
+/** Canonical `release/` names for one version/arch pair. */
+function canonicalArtifactPaths(outDir: string, version: string, arch: PackageWindowsArch): {
+  zipPath: string;
+  setupPath: string;
+} {
+  const base = `syncdoodad-${version}-windows-${arch}`;
+  return { zipPath: join(outDir, `${base}.zip`), setupPath: join(outDir, `${base}-setup.exe`) };
+}
+
+/**
+ * Fail unless `nsh package` produced the zip and .iss, then validate the
+ * zip's entry list and the .iss arch. Returns the zip entry names.
+ */
+async function validateGeneratedArtifacts(
+  artifacts: GeneratedArtifacts,
+  appName: string,
+  arch: PackageWindowsArch,
+): Promise<string[]> {
+  for (const path of [artifacts.zip, artifacts.iss]) {
+    if (!(await pathExists(path))) throw new Error(`nsh package did not produce ${path}`);
+  }
+  const entryNames = zipEntryNames(await readFile(artifacts.zip));
+  validateZipEntries(entryNames, appName);
+  validateIssArch(await readFile(artifacts.iss, "utf8"), arch);
+  return entryNames;
+}
+
+/**
+ * Obtain the installer: reuse the one `nsh package` already compiled, or
+ * compile the generated `.iss` with ISCC.exe in the nsh-out directory
+ * (ISCC writes `<Name>-setup.exe` next to the .iss by default).
+ */
+async function ensureInstaller(
+  artifacts: GeneratedArtifacts,
+  nshOutDir: string,
+  options: PackageWindowsOptions,
+  deps: PackageWindowsDeps,
+  run: CommandRunner,
+): Promise<"nsh" | "iscc"> {
+  if (await pathExists(artifacts.setup)) return "nsh";
+  runChecked(run, resolveIsccPath(options.iscc, deps), [artifacts.iss], nshOutDir);
+  if (!(await pathExists(artifacts.setup))) {
+    throw new Error(`${ISCC_EXE} did not produce ${artifacts.setup}`);
+  }
+  return "iscc";
+}
+
+/** Copy the generated zip + installer to their canonical names and checksum both. */
+async function publishArtifacts(
+  artifacts: GeneratedArtifacts,
+  outDir: string,
+  version: string,
+  arch: PackageWindowsArch,
+): Promise<{ zipPath: string; setupPath: string; sha256sumsPath: string }> {
+  const { zipPath, setupPath } = canonicalArtifactPaths(outDir, version, arch);
+  await cp(artifacts.zip, zipPath);
+  await cp(artifacts.setup, setupPath);
+  return { zipPath, setupPath, sha256sumsPath: await writeSha256sums(outDir, [zipPath, setupPath]) };
+}
+
 /**
  * Run `nsh package --target windows` and produce the canonical
  * `release/syncdoodad-<version>-windows-<arch>.zip` and
@@ -467,16 +588,10 @@ export async function packageWindows(
   const gitRun = deps.gitRun ?? defaultGitRunner;
   const arch = options.arch ?? defaultPackageWindowsArch();
   const rootDir = resolve(options.rootDir);
-  const outDir = resolve(rootDir, options.outDir ?? "release");
-  const nshOutDir = resolve(rootDir, options.nshOut ?? ".nsh/out");
+  const outDir = resolve(rootDir, options.outDir ?? DEFAULT_OUT_DIR);
+  const nshOutDir = resolve(rootDir, options.nshOut ?? DEFAULT_NSH_OUT);
 
-  const { major, minor } = await readMajorMinor(rootDir);
-  const countText = gitRun(["rev-list", "--count", "HEAD"]).trim();
-  if (!/^\d+$/.test(countText)) {
-    throw new Error(`git rev-list --count HEAD returned a non-numeric commit count: ${JSON.stringify(countText)}`);
-  }
-  const patch = Number.parseInt(countText, 10);
-  const { version, build } = computeCombinatorialVersion(major, minor, patch);
+  const { major, minor, patch, version, build } = await derivePackageVersion(rootDir, gitRun);
   const appName = await readAppName(rootDir);
 
   // Start from a clean nsh-out so stale artifacts from a previous run
@@ -485,74 +600,28 @@ export async function packageWindows(
   await mkdir(nshOutDir, { recursive: true });
   await mkdir(outDir, { recursive: true });
 
-  const packageArgs: string[] = [
-    "package",
-    "--target",
-    "windows",
-    "-o",
-    nshOutDir,
-    "--app-version",
-    version,
-    "--build",
-    String(build),
-    ...(options.entry !== undefined ? [options.entry] : []),
-  ];
-  runChecked(run, "nsh", packageArgs, rootDir);
+  runChecked(
+    run,
+    "nsh",
+    [
+      "package",
+      "--target",
+      "windows",
+      "-o",
+      nshOutDir,
+      "--app-version",
+      version,
+      "--build",
+      String(build),
+      ...(options.entry !== undefined ? [options.entry] : []),
+    ],
+    rootDir,
+  );
 
-  const generatedZip = join(nshOutDir, `${appName}.zip`);
-  const generatedIss = join(nshOutDir, `${appName}.iss`);
-  const generatedSetup = join(nshOutDir, `${appName}-setup.exe`);
-  if (!(await pathExists(generatedZip))) {
-    throw new Error(`nsh package did not produce ${generatedZip}`);
-  }
-  if (!(await pathExists(generatedIss))) {
-    throw new Error(`nsh package did not produce ${generatedIss}`);
-  }
-  const entryNames = await validatePackagedZip(generatedZip, appName);
-  validateIssArch(await readFile(generatedIss, "utf8"), arch);
-
-  let installerSource: "nsh" | "iscc";
-  if (await pathExists(generatedSetup)) {
-    // Inno Setup 6 was found by `nsh package`; use its installer as-is.
-    installerSource = "nsh";
-  } else {
-    installerSource = "iscc";
-    const exists = deps.exists ?? existsSync;
-    let isccPath: string | undefined;
-    if (options.iscc !== undefined) {
-      if (!exists(options.iscc)) {
-        throw new Error(
-          `ISCC.exe not found at --iscc path ${JSON.stringify(options.iscc)}; ` +
-            `install Inno Setup 6 with: ${ISCC_INSTALL_HINT}`,
-        );
-      }
-      isccPath = options.iscc;
-    } else {
-      isccPath = findIscc({
-        ...(deps.which !== undefined ? { which: deps.which } : {}),
-        ...(deps.exists !== undefined ? { exists: deps.exists } : {}),
-        ...(deps.env !== undefined ? { env: deps.env } : {}),
-      });
-    }
-    if (isccPath === undefined) {
-      throw new Error(
-        `ISCC.exe not found (checked $ISCC, PATH, and %LOCALAPPDATA%\\Programs\\Inno Setup 6); ` +
-          `install Inno Setup 6 with: ${ISCC_INSTALL_HINT}`,
-      );
-    }
-    // Compile in the nsh-out directory: ISCC writes <Name>-setup.exe
-    // next to the .iss by default.
-    runChecked(run, isccPath, [generatedIss], nshOutDir);
-    if (!(await pathExists(generatedSetup))) {
-      throw new Error(`ISCC.exe did not produce ${generatedSetup}`);
-    }
-  }
-
-  const zipPath = join(outDir, `syncdoodad-${version}-windows-${arch}.zip`);
-  const setupPath = join(outDir, `syncdoodad-${version}-windows-${arch}-setup.exe`);
-  await cp(generatedZip, zipPath);
-  await cp(generatedSetup, setupPath);
-  const sha256sumsPath = await writeSha256sums(outDir, [zipPath, setupPath]);
+  const artifacts = generatedArtifactPaths(nshOutDir, appName);
+  const entryNames = await validateGeneratedArtifacts(artifacts, appName, arch);
+  const installerSource = await ensureInstaller(artifacts, nshOutDir, options, deps, run);
+  const { zipPath, setupPath, sha256sumsPath } = await publishArtifacts(artifacts, outDir, version, arch);
 
   if (options.keepNshOut !== true) {
     await rm(nshOutDir, { recursive: true, force: true });

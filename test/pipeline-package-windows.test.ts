@@ -16,6 +16,7 @@ import {
   validateZipEntries,
   type CommandRunner,
   type PackageWindowsDeps,
+  type PackageWindowsOptions,
 } from "../scripts/package-windows.js";
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
@@ -72,6 +73,22 @@ interface FakeNshOptions {
  * real binary. Sync writes mirror `spawnSync` so the script's immediate
  * existence checks see the artifacts.
  */
+/** What `nsh package` writes into its `-o` dir, per `FakeNshOptions`. */
+function fakeNshWrite(outDir: string, options: FakeNshOptions): void {
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, `${APP_NAME}.zip`), createZip(options.zipEntries ?? goodZipEntries()));
+  writeFileSync(join(outDir, `${APP_NAME}.iss`), options.issText ?? issText("x64compatible"), "utf8");
+  if (options.withSetup === true) {
+    writeFileSync(join(outDir, `${APP_NAME}-setup.exe`), "fake installer (nsh)", "utf8");
+  }
+}
+
+/** What ISCC.exe writes: `<Name>-setup.exe` next to its `.iss` argument. */
+function fakeIsccWrite(issPath: string): void {
+  const setupName = `${basename(issPath).replace(/\.iss$/i, "")}-setup.exe`;
+  writeFileSync(join(dirname(issPath), setupName), "fake installer (iscc)", "utf8");
+}
+
 function fakeRunner(options: FakeNshOptions = {}): { run: CommandRunner; calls: RecordedCall[] } {
   const calls: RecordedCall[] = [];
   const run: CommandRunner = (command, args, runOptions = {}) => {
@@ -79,18 +96,12 @@ function fakeRunner(options: FakeNshOptions = {}): { run: CommandRunner; calls: 
     if (command === "nsh") {
       const outDir = args[args.indexOf("-o") + 1];
       assert.ok(outDir !== undefined && outDir !== "", "fake nsh: missing -o output dir");
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(join(outDir, `${APP_NAME}.zip`), createZip(options.zipEntries ?? goodZipEntries()));
-      writeFileSync(join(outDir, `${APP_NAME}.iss`), options.issText ?? issText("x64compatible"), "utf8");
-      if (options.withSetup === true) {
-        writeFileSync(join(outDir, `${APP_NAME}-setup.exe`), "fake installer (nsh)", "utf8");
-      }
-      return { status: 0, stdout: "", stderr: "" };
+      fakeNshWrite(outDir, options);
+    } else if (command.toLowerCase().endsWith("iscc.exe")) {
+      fakeIsccWrite(args[0] as string);
+    } else {
+      throw new Error(`fake runner: unexpected command ${JSON.stringify(command)}`);
     }
-    // ISCC.exe fallback: compile the .iss next to itself.
-    const issPath = args[0] as string;
-    const setupName = `${basename(issPath).replace(/\.iss$/i, "")}-setup.exe`;
-    writeFileSync(join(dirname(issPath), setupName), "fake installer (iscc)", "utf8");
     return { status: 0, stdout: "", stderr: "" };
   };
   return { run, calls };
@@ -101,6 +112,11 @@ function gitRunnerReturning(count: string, seen: Array<readonly string[]> = []):
     seen.push(args);
     return count;
   };
+}
+
+/** Default `packageWindows` options for a fixture root, with overrides. */
+function packageOptions(root: string, extra: Partial<PackageWindowsOptions> = {}): PackageWindowsOptions {
+  return { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out", ...extra };
 }
 
 /** Deps that make packageWindows hermetic: win32, fake run/git, no real env. */
@@ -316,7 +332,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const root = await fixtureRoot();
     const runner = fakeRunner({ withSetup: true });
     const result = await packageWindows(
-      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      packageOptions(root),
       fakeDeps(runner),
     );
 
@@ -359,7 +375,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const root = await fixtureRoot();
     const runner = fakeRunner({ withSetup: false });
     const result = await packageWindows(
-      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      packageOptions(root),
       fakeDeps(runner, "19", {
         which: (name) => (name === "ISCC.exe" ? "C:\\fake\\ISCC.exe" : undefined),
         exists: () => false,
@@ -384,13 +400,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const root = await fixtureRoot();
     const runner = fakeRunner({ withSetup: false });
     const result = await packageWindows(
-      {
-        rootDir: root,
-        arch: "x64",
-        outDir: "release",
-        nshOut: ".nsh/out",
-        iscc: "C:\\explicit\\ISCC.exe",
-      },
+      packageOptions(root, { iscc: "C:\\explicit\\ISCC.exe" }),
       fakeDeps(runner, "19", { exists: (path) => path === "C:\\explicit\\ISCC.exe" }),
     );
 
@@ -407,7 +417,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const runner = fakeRunner({ withSetup: true });
     const gitArgs: Array<readonly string[]> = [];
     const result = await packageWindows(
-      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      packageOptions(root),
       {
         run: runner.run,
         gitRun: gitRunnerReturning("19", gitArgs),
@@ -432,7 +442,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const runner = fakeRunner({ withSetup: false });
     await assert.rejects(
       packageWindows(
-        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        packageOptions(root),
         fakeDeps(runner, "19", { which: () => undefined, exists: () => false }),
       ),
       (error: unknown) => {
@@ -456,7 +466,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     });
     await assert.rejects(
       packageWindows(
-        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        packageOptions(root),
         fakeDeps(runner),
       ),
       /missing required entries.*nsh\/bundle\.nshc/,
@@ -468,7 +478,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const runner = fakeRunner({ withSetup: true, issText: issText("x64compatible") });
     await assert.rejects(
       packageWindows(
-        { rootDir: root, arch: "arm64", outDir: "release", nshOut: ".nsh/out" },
+        packageOptions(root, { arch: "arm64" }),
         fakeDeps(runner),
       ),
       /does not allow arm64/,
@@ -480,7 +490,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const runner = fakeRunner({ withSetup: true, issText: issText("arm64") });
     await assert.rejects(
       packageWindows(
-        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        packageOptions(root),
         fakeDeps(runner),
       ),
       /does not allow x64/,
@@ -491,7 +501,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const root = await fixtureRoot();
     const runner = fakeRunner({ withSetup: true, issText: issText("arm64") });
     const result = await packageWindows(
-      { rootDir: root, arch: "arm64", outDir: "release", nshOut: ".nsh/out" },
+      packageOptions(root, { arch: "arm64" }),
       fakeDeps(runner),
     );
     assert.equal(result.arch, "arm64");
