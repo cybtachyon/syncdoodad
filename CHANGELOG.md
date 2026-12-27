@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Native macOS packaging (TASK-003, TASK-006): `scripts/package-macos.ts`
+  plus a `build-macos` job in `.github/workflows/release.yml` build a
+  universal `Sync Doodad.app` (`nsh package --target macos --arch universal`
+  on `macos-latest`), validate its `Info.plist` and bundle contents,
+  and archive it with `ditto` as
+  `syncdoodad-<version>-macos-universal.zip`. The build is unsigned —
+  no `--sign`, no Apple credentials, so Gatekeeper warns on first
+  launch; Developer ID signing and notarisation are deferred. The
+  app runs as a menu-bar (accessory) app (`macos.activationPolicy` in
+  `nsh.json`), with no Dock icon.
+- App icon (TASK-001): `assets/icon.png` (1024×1024), wired through
+  `nsh.json` `"icon"`, so macOS ships `AppIcon.icns`, Linux ships
+  `<id>.png`, and Windows embeds the icon in the executable.
+- `.idea/*.xml` (TASK-002): gitignored the pre-existing untracked
+  IntelliJ settings files (`jsLibraryMappings.xml`, `jsonSchemas.xml`).
+
 ## [0.1.0] - 2026-12-22
 
 First release. World of Warcraft only, staging-only via Syncthing,

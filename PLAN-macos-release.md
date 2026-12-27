@@ -78,7 +78,7 @@ script for it.
 ### Phase 3 — CI and documentation
 
  - [x] [TASK-006-release-workflow-macos](./docs/PLAN-macos-release-TASK-006-release-workflow-macos.md)
- - [ ] [TASK-007-doc-sync](./docs/PLAN-macos-release-TASK-007-doc-sync.md)
+ - [x] [TASK-007-doc-sync](./docs/PLAN-macos-release-TASK-007-doc-sync.md)
  - [ ] [TASK-008-final-verification](./docs/PLAN-macos-release-TASK-008-final-verification.md)
 
 Dependencies: TASK-001 before TASK-003 (icon validation) and

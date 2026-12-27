@@ -9,7 +9,7 @@ turn. Do not claim a subsystem is implemented until its task file's
 Definition of Done is met and committed. The original TASK-001..014
 and `PLAN-windows-nsh.md` TASK-001..006 are committed: the WoW
 plugin, CLI, NSH host, pipeline, and CI/release workflows exist, with
-releases now Windows-only NSH native artifacts. `docs/architecture.md` carries a
+Windows, Linux, and macOS NSH native release artifacts (unsigned). `docs/architecture.md` carries a
 Status table (Implemented / Partial / Deferred) that is the
 authoritative "what shipped" record; the sections below describe the
 architecture that code must honour, including the still-deferred
@@ -24,10 +24,13 @@ single-process Native Shell (nsh) tray app: the background sync/watch
 loops run on a supervisor independent of the UI window lifecycle, so
 closing the window must not kill syncing. It is MPL-2.0 licensed
 (`LICENSE`, `package.json` `"license": "MPL-2.0"`) to stay
-Syncthing-compatible. Release artifacts are unsigned Windows NSH
-native zips and Inno Setup 6 installers (combinatorial versioning —
-see CI/release flow); Ed25519 `.nshpkg` signing is deferred until a
-maintainer key exists.
+Syncthing-compatible. Release artifacts are unsigned NSH native
+packages (combinatorial versioning — see CI/release flow): Windows
+zips and Inno Setup 6 installers (x64/arm64), six Linux formats
+(x86_64/aarch64), and a macOS `Sync Doodad.app` zip
+(`--arch universal`). Ed25519 `.nshpkg` signing and Apple Developer
+ID signing/notarisation are deferred until maintainer credentials
+exist.
 
 ## Staging-only rule (never sync live game folders)
 
@@ -136,9 +139,11 @@ unpause a folder with `PATCH /rest/config/folders/<id>`.
 
 Cloud sync links (Google Drive, OneDrive, ProtonDrive), Dark Souls
 I–III, other games, Heroic Games Launcher integration, release
-signing, and Syncthing bundling (only a local headless
-`scripts/build-release.ts` option, dropped from releases; shipped
-Windows artifacts require Syncthing on PATH) are all deferred.
+signing (Ed25519 `.nshpkg` and Apple Developer ID signing/
+notarisation, including the Mac App Store `.pkg`), and Syncthing
+bundling (only a local headless `scripts/build-release.ts` option,
+dropped from releases; shipped Windows, Linux, and macOS artifacts
+require Syncthing on PATH) are all deferred.
 `README.md` and `docs/architecture.md` mark these as deferred.
 Leave a `TODO` / deferred marker rather than a fake implementation.
 
@@ -221,16 +226,28 @@ verify job (`scripts/verify.ts --strict`) → Windows build jobs
 (`windows-latest` x64 + `windows-11-arm` arm64: `scripts/generate.ts`,
 Inno Setup 6 pinned in `release.yml`, `scripts/package-windows.ts
 --arch <arch>` running
-`nsh package --target windows`, artifacts uploaded) → publish job only
-(verifies and merges `SHA256SUMS`, creates the GitHub Release). Artifacts
-are unsigned Windows NSH native zips + Inno Setup 6 `-setup.exe`
-installers (no `.nshpkg`). Combinatorial versioning: major/minor from
+`nsh package --target windows`, artifacts uploaded) → `build-linux`
+(`ubuntu-24.04` x86_64 + `ubuntu-24.04-arm` aarch64:
+`scripts/generate.ts`, `scripts/package-linux.ts --arch <arch>` —
+all six formats: tar.gz, AppImage, Flatpak, deb, RPM, Arch) →
+`build-macos` (`macos-latest`, `scripts/generate.ts`,
+`scripts/package-macos.ts --arch universal` running
+`nsh package --target macos`, unsigned, archived with `ditto` to a
+single `.app` zip) → publish job only (needs all three build jobs;
+verifies and merges `SHA256SUMS`, creates the GitHub Release).
+Artifacts are unsigned Windows NSH native zips + Inno Setup 6
+`-setup.exe` installers, Linux six formats, and a macOS
+`Sync Doodad.app` zip (no `.nshpkg`; Apple signing/notarisation
+deferred). `nsh.json` `"icon": "assets/icon.png"` supplies the
+macOS `AppIcon.icns`, the Linux `<id>.png`, and the Windows exe
+icon; `macos.activationPolicy` is `"accessory"` (menu-bar app, no
+Dock icon). Combinatorial versioning: major/minor from
 `package.json` via `generate.ts` → `dist/release.json`, patch =
 `git rev-list --count HEAD`, `--build` = `((major * 100) + minor) *
 10000 + patch`; the tag must be `v<major>.<minor>.<commitCount>`.
 `workflow_dispatch` takes an existing tag. The headless
 `compile.ts` → `build-release.ts` JS-bundle archives are dropped from
-releases; Linux/macOS binary packaging is deferred. Pushing a `v*` tag
+releases. Pushing a `v*` tag
 is a maintainer decision — do not tag as part of ordinary tasks.
 
 ## Gotchas

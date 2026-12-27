@@ -33,7 +33,7 @@ subsystem that is only Partial, the correction is noted inline.
 | Capability sandbox / path-jailed I/O | Partial | In the TS worker, all plugin file access goes through the jail (`plugins/wow/jailed-fs.ts` is the only plugin file importing `node:fs`); the Rust jail mirrors the contract. Live QuickJS capability enforcement depends on the unverified `nshm` binding above. |
 | Staging-only sync | Implemented | Syncthing only ever watches `<app_data>/staging/<plugin_id>/`; live `WTF/` folders are never Syncthing folders. |
 | Syncthing bundling in releases | Deferred (not shipped) | Bundling went with the dropped headless release: no release workflow uses it and no shipped artifact bundles Syncthing. All releases require Syncthing on `PATH`. The only remaining bundling capability is local-only — `scripts/build-release.ts --bundle-syncthing` / `BUNDLE_SYNTCHING=1` via `scripts/syncthing-fetch.ts`, which downloads the pinned Syncthing release (default `v1.28.0`) and verifies its SHA-256 against upstream before extracting. |
-| Release artifacts | Implemented (unsigned, Windows only) | `scripts/generate.ts` → `scripts/package-windows.ts` (`nsh package --target windows`, NSH 0.10.1) produce a Windows NSH native zip (native exe beside its `nsh/` bundle) and an Inno Setup 6 installer for x64 (`windows-latest`) and arm64 (`windows-11-arm`), plus `release/SHA256SUMS`. Combinatorial versioning: major/minor from `package.json` via `dist/release.json`, patch = `git rev-list --count HEAD`, `--build` = `((major * 100) + minor) * 10000 + patch`. The headless JS-bundle archives (`compile.ts` → `build-release.ts`) are dropped from releases and no longer run by `release.yml`; Linux/macOS binary packaging is deferred. No `.nshpkg` is built. |
+| Release artifacts | Implemented (unsigned) | `scripts/generate.ts` → `scripts/package-windows.ts` (`nsh package --target windows`, NSH 0.10.1) produce a Windows NSH native zip (native exe beside its `nsh/` bundle) and an Inno Setup 6 installer for x64 (`windows-latest`) and arm64 (`windows-11-arm`); `scripts/package-linux.ts` produces six Linux formats (tar.gz, AppImage, Flatpak, deb, RPM, Arch `.pkg.tar.zst`) for x86_64 (`ubuntu-24.04`) and aarch64 (`ubuntu-24.04-arm`); `scripts/package-macos.ts` produces a macOS `<Name>.app` zipped with `ditto` (`--arch universal` from `macos-latest`, unsigned, no update archive). All build jobs write `release/SHA256SUMS` and `publish` merges them. Combinatorial versioning: major/minor from `package.json` via `dist/release.json`, patch = `git rev-list --count HEAD`, `--build` = `((major * 100) + minor) * 10000 + patch`. The headless JS-bundle archives (`compile.ts` → `build-release.ts`) are dropped from releases and no longer run by `release.yml`. No `.nshpkg` is built. |
 | Ed25519 `.nshpkg` signing | Deferred | 0.1.0 is unsigned; signing needs a maintainer key. |
 | Cloud sync links (Google Drive, OneDrive, ProtonDrive) | Deferred | No implementation. |
 | Dark Souls I–III, other games | Deferred | Only World of Warcraft ships. |
@@ -192,8 +192,12 @@ Split plugin code into two execution contexts:
    by the release pipeline. The design intent — bundle the plugin
    signed with an offline Ed25519 root key so it loads with
    `nshm:saves`, `nshm:lua`, and `nshm:machine` capabilities — is
-   recorded here, not shipped. Release artifacts are unsigned Windows
-   NSH native zips and Inno Setup 6 installers (see the Status table).
+   recorded here, not shipped. Release artifacts are unsigned Windows,
+   Linux, and macOS NSH native packages (see the Status table). Apple
+   Developer ID signing and notarisation are likewise deferred —
+   `build-macos` passes no `--sign` and holds no Apple credentials, so
+   the `.app` carries no Hardened Runtime or timestamp and Gatekeeper
+   warns on other Macs; the Mac App Store `.pkg` is not built.
  - For community/local plugins, require an explicit user consent prompt
     displaying the manifest's requested nshm capabilities and target paths before
      registering the headless worker isolate.

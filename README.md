@@ -32,16 +32,19 @@ Implemented and tested:
   driven over the REST API (`/rest/events`), with pause-on-launch /
   unpause-after-extract and orphan-safe shutdown.
 - **Release pipeline** — unsigned Windows NSH native zip + Inno Setup 6
-  installer (x64 and arm64), plus six Linux formats (tar.gz, AppImage,
-  Flatpak, deb, RPM, Arch) for x86_64 and aarch64, with a merged
-  `SHA256SUMS`; see [Releasing](#releasing).
+  installer (x64 and arm64), six Linux formats (tar.gz, AppImage,
+  Flatpak, deb, RPM, Arch) for x86_64 and aarch64, and a macOS
+  `Sync Doodad.app` zip (`--arch universal`) from `macos-latest`, with
+  a merged `SHA256SUMS`; see [Releasing](#releasing).
 
 Not shipped in 0.1.0 (roadmap, not features):
 
 - Other games, including Dark Souls I–III.
 - Cloud sync links (Google Drive, OneDrive, ProtonDrive).
 - Heroic Games Launcher integration.
-- macOS binary packaging — deferred; there are no macOS artifacts yet.
+- Apple Developer ID signing and notarisation for macOS — the
+  `build-macos` job ships an unsigned `.app`, so Gatekeeper warns on
+  first launch (see [macOS](#macos)).
 - Ed25519 `.nshpkg` signing — 0.1.0 releases are unsigned.
 - Syncthing bundling — off by default; the release requires Syncthing
   on `PATH`. Bundling was only an option of the dropped headless
@@ -111,8 +114,7 @@ Global flags: `--config <path>` (JSON: `wowDir`, `appData`,
 
 ## Using a release
 
-Releases are NSH native artifacts for Windows and Linux; macOS is
-deferred (see
+Releases are NSH native artifacts for Windows, Linux, and macOS (see
 [What is in a release](#what-is-in-a-release) and
 [Releasing](#releasing)). There is no JS-bundle archive to extract.
 Every release requires Syncthing on `PATH`; it is not bundled.
@@ -147,16 +149,16 @@ GNOME runtime; the Arch package's `.PKGINFO` declares `gtk4` and
 
 - `syncdoodad-<version>-linux-<arch>.tar.gz` — standalone archive:
   extract it, put the executable on `PATH`, and copy the desktop entry
-  where desktops find it:
+  where desktops find it. The archive includes the app icon,
+  `com.cybtachyon.syncdoodad.png` (from `assets/icon.png` via
+  `nsh.json` `"icon"`):
 
   ```bash
   mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
   tar -xzf syncdoodad-<version>-linux-<arch>.tar.gz -C ~/.local/opt
   ln -sf ~/.local/opt/"Sync Doodad"/"Sync Doodad" ~/.local/bin/"Sync Doodad"
   cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.desktop ~/.local/share/applications/
-  # Only if the archive contains com.cybtachyon.syncdoodad.png — nsh.json
-  # currently sets no icon, so a build may not include one:
-  # cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.png ~/.local/share/icons/hicolor/256x256/apps/
+  cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.png ~/.local/share/icons/hicolor/256x256/apps/
   ```
 
   Make sure `~/.local/bin` is on your `PATH`. The executable finds its
@@ -195,6 +197,20 @@ GNOME runtime; the Arch package's `.PKGINFO` declares `gtk4` and
 Verify `SHA256SUMS` from the directory containing the downloaded
 files (`sha256sum -c SHA256SUMS`) before installing.
 
+### macOS
+
+- `syncdoodad-<version>-macos-universal.zip` — a universal (Apple
+  silicon and Intel) `Sync Doodad.app`, archived with `ditto` so the
+  `.app` is at the zip root. Unzip it and drag `Sync Doodad.app` to
+  `/Applications`. It runs as a menu-bar (accessory) app — no Dock
+  icon.
+- The build is unsigned (no Apple Developer ID signing or
+  notarisation), so Gatekeeper may warn on first launch. Right-click
+  (Control-click) the app and choose Open, or allow it under System
+  Settings → Privacy & Security. Requires Syncthing on `PATH`.
+- Verify `SHA256SUMS` from the directory containing the downloaded
+  file (`shasum -a 256 -c SHA256SUMS`) before opening the app.
+
 The headless scripts (`scripts/compile.ts` → `dist/syncdoodad.mjs`, and
 `scripts/build-release.ts`) are local-only development tools for the
 Quick Start above, not release artifacts.
@@ -214,25 +230,28 @@ Quick Start above, not release artifacts.
   `syncdoodad_<version>_<amd64|arm64>.deb`,
   `syncdoodad-<version>-1.<arch>.rpm`, and
   `syncdoodad-<version>-1-<arch>.pkg.tar.zst`.
+- macOS: `syncdoodad-<version>-macos-universal.zip` (from
+  `macos-latest`), containing `Sync Doodad.app` at the zip root.
 - One merged `SHA256SUMS` covering every artifact.
 - Built by `scripts/generate.ts` → `scripts/package-windows.ts`
   (`nsh package --target windows`) and `scripts/package-linux.ts`
-  (`nsh package --target linux`), and published by
+  (`nsh package --target linux`) and `scripts/package-macos.ts`
+  (`nsh package --target macos --arch universal`), and published by
   `.github/workflows/release.yml` on a `v*` tag (or by manual
   `workflow_dispatch` for an existing tag). The headless JS-bundle
   archives (`scripts/compile.ts` → `scripts/build-release.ts`) are no
   longer built by the release workflow. All artifacts are
-  **unsigned**; `.nshpkg` signing is deferred until a maintainer key
-  exists. macOS binary packaging is deferred — there are no macOS
-  artifacts yet. Releases require Syncthing on `PATH`; it is not
-  bundled.
+  **unsigned**; Ed25519 `.nshpkg` signing is deferred until a
+  maintainer key exists, and Apple Developer ID signing/notarisation
+  is deferred (Gatekeeper warns on first launch). Releases require
+  Syncthing on `PATH`; it is not bundled.
 
 ## Releasing
 
-Releases are Windows and Linux, and unsigned. macOS binary packaging
-is deferred. The version is combinatorial: major and minor come from
-`package.json`, and the patch is automatic. Only a maintainer pushes
-a release tag.
+Releases are Windows, Linux, and macOS, and unsigned (Apple Developer
+ID signing/notarisation is deferred). The version is combinatorial:
+major and minor come from `package.json`, and the patch is automatic.
+Only a maintainer pushes a release tag.
 
 ### Prerequisites
 
@@ -280,13 +299,31 @@ on Ubuntu 24.04 (the recommended base), not a newer distribution.
   Without `flatpak-builder` the run fails naming it — there is no
   manifest-only fallback.
 
+#### macOS
+
+macOS packaging must run on macOS — `package-macos.ts` refuses other
+hosts, and `nsh package --target macos` produces the `.app` there.
+In CI the `build-macos` job runs on `macos-latest`; locally, use a
+Mac with the Xcode Command Line Tools installed (`ditto`, `file`,
+`shasum` come with them — GitHub macOS runners preinstall them, so
+do not install them in CI).
+
+- Node ≥ 22 and pnpm 12.30.1 (via `mise`; `mise.toml` pins Node
+  26.15.1), NSH 0.10.1, and git, with `pnpm install` done.
+- No Rust toolchain is needed: this is a TSX app, and the universal
+  build uses NSH's prebuilt runtime for both slices.
+- Unsigned by default: no `--sign` and no secrets in CI.
+  `package-macos.ts` supports `--sign` only as a passthrough for
+  local signed builds; signing and notarisation are maintainer steps
+  on a Mac with a Developer ID identity.
+
 ### How versioning works
 
 Bump **major/minor only** in `package.json` (and `nsh.json`
 `version`/`build` if they diverge). `scripts/generate.ts` copies the
 `package.json` version into `dist/release.json`, and
-`scripts/package-windows.ts` / `scripts/package-linux.ts` derive the
-rest:
+`scripts/package-windows.ts` / `scripts/package-linux.ts` /
+`scripts/package-macos.ts` derive the rest:
 
 - **patch** = `git rev-list --count HEAD` (the commit count) — never
   hand-edit a patch number.
@@ -354,6 +391,25 @@ a desktop session: on a headless WSL2/CI host, validate structure and
 checksums only (the AppImage `--appimage-version` check above instead
 of launching it) and say so.
 
+#### macOS
+
+```bash
+pnpm run tsx -- scripts/generate.ts
+pnpm run tsx -- scripts/package-macos.ts --arch universal
+```
+
+This writes `release/syncdoodad-<version>-macos-universal.zip` and
+`release/SHA256SUMS`. The script validates the generated `.app`
+(`Info.plist`, executable, `nsh/bundle.nshc` / `nsh/app.json`,
+`AppIcon.icns`) before archiving it with `ditto`, and refuses
+non-macOS hosts. When `--arch` is omitted it defaults to the host
+architecture; CI passes `--arch universal`. Validate from inside
+`release/`:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+```
+
 ### Publishing
 
 1. Commit and push `main`.
@@ -376,16 +432,18 @@ of launching it) and say so.
 What the workflow publishes: a `verify` job (`scripts/verify.ts
 --strict`), then per-arch Windows builds (`scripts/generate.ts`, Inno
 Setup 6 pinned in `.github/workflows/release.yml`,
-`scripts/package-windows.ts --arch x64|arm64`) and per-arch Linux
+`scripts/package-windows.ts --arch x64|arm64`), per-arch Linux
 builds (`scripts/generate.ts`, `appimagetool` pinned to 1.9.1,
 `scripts/package-linux.ts --arch x86_64|aarch64` on `ubuntu-24.04` /
-`ubuntu-24.04-arm`), then a
-`publish` job only that verifies and merges every `SHA256SUMS` and
+`ubuntu-24.04-arm`), and a macOS build (`scripts/generate.ts`,
+`scripts/package-macos.ts --arch universal` on `macos-latest`,
+unsigned), then a `publish` job only (needs `build`, `build-linux`,
+and `build-macos`) that verifies and merges every `SHA256SUMS` and
 creates the GitHub Release with the Windows x64 and arm64 zips and
 `-setup.exe` installers, the Linux six formats for x86_64 and
-aarch64, and the merged `SHA256SUMS`. Artifacts are unsigned (no
-`.nshpkg`, no signing); macOS binary packaging is deferred, so no
-macOS artifacts are published.
+aarch64, the macOS universal `.app` zip, and the merged
+`SHA256SUMS`. Artifacts are unsigned (no `.nshpkg`, no Ed25519 or
+Apple Developer ID signing/notarisation).
 
 ## Development
 
