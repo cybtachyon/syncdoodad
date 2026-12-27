@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "build": 1,
   "entry": "app/App.tsx",
+  "icon": "assets/icon.png",
+  "macos": {
+    "activationPolicy": "accessory"
+  },
   "appearance": "system",
   "singleInstance": true,
   "window": {
