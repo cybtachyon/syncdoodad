@@ -72,7 +72,7 @@ script for it.
 ### Phase 2 — macOS packaging script
 
  - [x] [TASK-003-package-macos-script](./docs/PLAN-macos-release-TASK-003-package-macos-script.md)
- - [ ] [TASK-004-package-macos-tests](./docs/PLAN-macos-release-TASK-004-package-macos-tests.md)
+ - [x] [TASK-004-package-macos-tests](./docs/PLAN-macos-release-TASK-004-package-macos-tests.md)
  - [ ] [TASK-005-refactor-packaging](./docs/PLAN-macos-release-TASK-005-refactor-packaging.md)
 
 ### Phase 3 — CI and documentation
