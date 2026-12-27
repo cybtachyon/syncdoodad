@@ -98,7 +98,7 @@ push) so future developers can power the workflow.
 
 ### Phase 2 — Workflow and docs
 
-- [ ] [TASK-004-release-workflow](./docs/PLAN-windows-nsh-TASK-004-release-workflow.md)
+- [x] [TASK-004-release-workflow](./docs/PLAN-windows-nsh-TASK-004-release-workflow.md)
 - [ ] [TASK-005-docs-update](./docs/PLAN-windows-nsh-TASK-005-docs-update.md)
 
 ### Phase 3 — End-to-end verification

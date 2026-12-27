@@ -1,27 +1,31 @@
 # Release for Sync Doodad.
 #
+# Windows-only NSH native release. The headless (JS-bundle) release path
+# was dropped entirely: `scripts/compile.ts` and
+# `scripts/build-release.ts` are no longer run by this workflow (the
+# scripts stay in the repo, unused by releases). Linux/macOS binary
+# packaging is deferred to a later turn.
+#
 # Triggers: pushing a `v*` tag, or a manual `workflow_dispatch` with a
 # `tag` input (the tag must already exist; `ref` is resolved from the
 # input, falling back to the pushed ref).
 #
 # Jobs:
 #   1. `verify`  -- ubuntu: full toolchain + `scripts/verify.ts --strict`.
-#   2. `build`   -- windows/ubuntu/macos x arch: `scripts/generate.ts`,
-#      `scripts/compile.ts`, `scripts/build-release.ts`, then upload the
-#      archive plus its build-time `SHA256SUMS` as an artifact.
+#   2. `build`   -- windows-latest (x64) + windows-11-arm (arm64):
+#      `scripts/generate.ts`, Inno Setup 6 6.7.3 (pinned), then
+#      `scripts/package-windows.ts` (`nsh package --target windows`),
+#      uploading the `.zip`, `-setup.exe`, and build-time `SHA256SUMS`
+#      as an artifact.
 #   3. `publish` -- needs `build`; verifies every uploaded `SHA256SUMS`,
 #      merges them into one, and creates the GitHub Release. This is
 #      the only job with `permissions: contents: write`.
 #
-# Syncthing bundling is opt-in and off by default (the release then
-# requires Syncthing on PATH). A maintainer opts in by setting the
-# repository variable `BUNDLE_SYNTCHING=true`, or by passing
-# `bundle_syncthing: true` on a manual dispatch. The build script reads
-# `BUNDLE_SYNTCHING=1`, downloads the official Syncthing release and
-# verifies its SHA-256 against upstream BEFORE extracting; a mismatch
-# fails the build and ships nothing. No secrets are required for the
-# default path. Ed25519 `.nshpkg` signing is a documented follow-up:
-# it needs a maintainer key secret and is not wired up here.
+# Artifacts are unsigned NSH native packages (no `.nshpkg`, no
+# Ed25519 signing -- signing is a documented follow-up needing a
+# maintainer key secret). The release still requires Syncthing on PATH;
+# Syncthing bundling was a headless-release feature and went with it.
+# No secrets are required.
 name: Release
 
 on:
@@ -33,11 +37,6 @@ on:
         description: "Release tag to build and publish (e.g. v0.1.0). Must already exist."
         required: true
         type: string
-      bundle_syncthing:
-        description: "Bundle the checksum-verified Syncthing binary into the release archives. Default: off (Syncthing required on PATH)."
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -93,7 +92,7 @@ jobs:
         run: pnpm run tsx -- scripts/verify.ts --strict
 
   build:
-    name: build (${{ matrix.release-os }}-${{ matrix.arch }})
+    name: build (windows-${{ matrix.arch }})
     needs: verify
     runs-on: ${{ matrix.os }}
     strategy:
@@ -101,41 +100,17 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            release-os: windows
             arch: x64
           # GitHub-hosted Windows-on-ARM runner. If this label is ever
           # unavailable in the repo's runner pool, the job queues
           # indefinitely -- delete this entry and ship x64 Windows
           # only until it is.
           - os: windows-11-arm
-            release-os: windows
             arch: arm64
-          - os: ubuntu-latest
-            release-os: linux
-            arch: x64
-          - os: ubuntu-24.04-arm
-            release-os: linux
-            arch: arm64
-          # `macos-latest` is arm64-only. The release payload is a
-          # platform- and arch-neutral Node ESM bundle (esbuild), so
-          # the `darwin-x64` archive is produced on the arm64 runner
-          # with an explicit --arch; the arch is archive metadata,
-          # not a native binary difference.
-          - os: macos-latest
-            release-os: darwin
-            arch: x64
-          - os: macos-latest
-            release-os: darwin
-            arch: arm64
-    env:
-      # Opt-in only: repository variable BUNDLE_SYNTCHING=true, or the
-      # manual-dispatch `bundle_syncthing` input. Empty otherwise, so
-      # build-release.ts ships the worker + plugin and requires
-      # Syncthing on PATH (the default).
-      BUNDLE_SYNTCHING: ${{ (vars.BUNDLE_SYNTCHING == 'true' || inputs.bundle_syncthing) && '1' || '' }}
     steps:
-      # Full history + tags so generate.ts resolves the release tag via
-      # `git describe` (version comes from package.json).
+      # Full history + tags: package-windows.ts derives the patch from
+      # `git rev-list --count HEAD` and generate.ts resolves the release
+      # tag via `git describe` (version comes from package.json).
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
@@ -152,26 +127,50 @@ jobs:
           node-version: "26.15.1"
           cache: pnpm
 
+      # NSH 0.10.1, matching mise.toml / ci.yml.
+      - name: Set up NSH
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: "0.10.1"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Inno Setup 6, pinned to 6.7.3. `nsh package` auto-compiles the
+      # `-setup.exe` when it finds ISCC.exe; package-windows.ts falls
+      # back to compiling the generated .iss with ISCC.exe itself.
+      - name: Install Inno Setup 6 6.7.3 (pinned)
+        shell: pwsh
+        run: >-
+          winget install --exact --id JRSoftware.InnoSetup --version 6.7.3
+          --accept-package-agreements --accept-source-agreements --silent
+
+      - name: Verify ISCC.exe
+        shell: pwsh
+        run: |
+          $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            throw "ISCC.exe not found at $iscc after installing Inno Setup 6 6.7.3"
+          }
+          Write-Host "ISCC.exe: $iscc"
 
       - name: Generate release metadata
         run: pnpm run tsx -- scripts/generate.ts
 
-      - name: Compile worker bundle
-        run: pnpm run tsx -- scripts/compile.ts
-
-      - name: Build release archive
-        run: >-
-          pnpm run tsx -- scripts/build-release.ts
-          --os ${{ matrix.release-os }} --arch ${{ matrix.arch }}
+      # Derives version/build itself (major/minor from
+      # dist/release.json, patch from the commit count), runs
+      # `nsh package --target windows`, validates the zip + .iss arch,
+      # renames to canonical names, and writes release/SHA256SUMS.
+      - name: Package Windows release
+        run: pnpm run tsx -- scripts/package-windows.ts --arch ${{ matrix.arch }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: syncdoodad-${{ matrix.release-os }}-${{ matrix.arch }}
+          name: syncdoodad-windows-${{ matrix.arch }}
           path: |
-            release/syncdoodad-*-${{ matrix.release-os }}-${{ matrix.arch }}.*
+            release/syncdoodad-*-windows-${{ matrix.arch }}.zip
+            release/syncdoodad-*-windows-${{ matrix.arch }}-setup.exe
             release/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
@@ -195,10 +194,10 @@ jobs:
           pattern: syncdoodad-*
           path: artifacts
 
-      # Verify each build job's SHA256SUMS against its own archive
+      # Verify each build job's SHA256SUMS against its own artifacts
       # first (build-time hashes, not regenerated ones), then merge
-      # them into a single SHA256SUMS covering every archive and
-      # re-verify the merged file against the collected archives.
+      # them into a single SHA256SUMS covering every artifact and
+      # re-verify the merged file against the collected artifacts.
       - name: Verify SHA256SUMS and merge
         shell: bash
         run: |
@@ -206,7 +205,7 @@ jobs:
           mkdir -p release
           for dir in artifacts/syncdoodad-*; do
             (cd "$dir" && sha256sum -c SHA256SUMS)
-            for f in "$dir"/*.zip "$dir"/*.tar.gz; do
+            for f in "$dir"/*.zip "$dir"/*.exe; do
               [ -e "$f" ] && cp "$f" release/
             done
           done
@@ -228,5 +227,5 @@ jobs:
           generate_release_notes: true
           files: |
             release/*.zip
-            release/*.tar.gz
+            release/*.exe
             SHA256SUMS
