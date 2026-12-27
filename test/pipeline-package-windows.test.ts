@@ -1,0 +1,512 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { describe, it } from "node:test";
+
+import { createZip, zipEntryNames } from "../scripts/build-release.js";
+import {
+  computeCombinatorialVersion,
+  findIscc,
+  packageWindows,
+  parsePackageWindowsArgs,
+  parseReleaseVersion,
+  validateIssArch,
+  validateZipEntries,
+  type CommandRunner,
+  type PackageWindowsDeps,
+} from "../scripts/package-windows.js";
+import { sha256Hex } from "../scripts/syncthing-fetch.js";
+
+const APP_NAME = "Sync Doodad";
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Fixture repo root: dist/release.json (major.minor.patch) + nsh.json name. */
+async function fixtureRoot(version = "0.1.0"): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "syncdoodad-package-windows-"));
+  await mkdir(join(root, "dist"), { recursive: true });
+  await writeFile(join(root, "dist", "release.json"), JSON.stringify({ version }, null, 2), "utf8");
+  await writeFile(join(root, "nsh.json"), JSON.stringify({ name: APP_NAME }, null, 2), "utf8");
+  return root;
+}
+
+function goodZipEntries(appName: string = APP_NAME): Array<{ name: string; data: Buffer }> {
+  return [
+    { name: `${appName}.exe`, data: Buffer.from("fake exe") },
+    { name: "nsh/bundle.nshc", data: Buffer.from("fake bundle") },
+    { name: "nsh/app.json", data: Buffer.from("{}") },
+  ];
+}
+
+function issText(archToken: string): string {
+  return `[Setup]\nAppName=${APP_NAME}\nPrivilegesRequired=lowest\nArchitecturesAllowed=${archToken}\n`;
+}
+
+interface RecordedCall {
+  command: string;
+  args: readonly string[];
+  cwd: string | undefined;
+}
+
+interface FakeNshOptions {
+  /** Whether `nsh package` itself emits `<Name>-setup.exe`. */
+  withSetup?: boolean;
+  zipEntries?: Array<{ name: string; data: Buffer }>;
+  issText?: string;
+}
+
+/**
+ * Fake `nsh`/`ISCC.exe` runner: `nsh package` synchronously writes
+ * `<Name>.zip`, `<Name>.iss` and optionally `<Name>-setup.exe` into the
+ * `-o` dir; any other command is treated as ISCC.exe and writes
+ * `<Name>-setup.exe` next to its `.iss` argument. Never shells out to a
+ * real binary. Sync writes mirror `spawnSync` so the script's immediate
+ * existence checks see the artifacts.
+ */
+function fakeRunner(options: FakeNshOptions = {}): { run: CommandRunner; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const run: CommandRunner = (command, args, runOptions = {}) => {
+    calls.push({ command, args, cwd: runOptions.cwd });
+    if (command === "nsh") {
+      const outDir = args[args.indexOf("-o") + 1];
+      assert.ok(outDir !== undefined && outDir !== "", "fake nsh: missing -o output dir");
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, `${APP_NAME}.zip`), createZip(options.zipEntries ?? goodZipEntries()));
+      writeFileSync(join(outDir, `${APP_NAME}.iss`), options.issText ?? issText("x64compatible"), "utf8");
+      if (options.withSetup === true) {
+        writeFileSync(join(outDir, `${APP_NAME}-setup.exe`), "fake installer (nsh)", "utf8");
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    // ISCC.exe fallback: compile the .iss next to itself.
+    const issPath = args[0] as string;
+    const setupName = `${basename(issPath).replace(/\.iss$/i, "")}-setup.exe`;
+    writeFileSync(join(dirname(issPath), setupName), "fake installer (iscc)", "utf8");
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  return { run, calls };
+}
+
+function gitRunnerReturning(count: string, seen: Array<readonly string[]> = []): (args: readonly string[]) => string {
+  return (args) => {
+    seen.push(args);
+    return count;
+  };
+}
+
+/** Deps that make packageWindows hermetic: win32, fake run/git, no real env. */
+function fakeDeps(
+  runner: ReturnType<typeof fakeRunner>,
+  gitCount = "19",
+  extra: Partial<PackageWindowsDeps> = {},
+): PackageWindowsDeps {
+  return {
+    run: runner.run,
+    gitRun: gitRunnerReturning(gitCount),
+    platform: "win32",
+    env: {},
+    ...extra,
+  };
+}
+
+describe("parsePackageWindowsArgs", () => {
+  it("uses defaults for arch, out-dir and nsh-out", () => {
+    const parsed = parsePackageWindowsArgs([]);
+    assert.equal(parsed.outDir, "release");
+    assert.equal(parsed.nshOut, ".nsh/out");
+    assert.equal(parsed.keepNshOut, false);
+    assert.equal(parsed.entry, undefined);
+    assert.equal(parsed.iscc, undefined);
+    // Default arch follows the host (x64/arm64 on every supported CI host).
+    if (process.arch === "x64" || process.arch === "arm64") {
+      assert.equal(parsed.arch, process.arch);
+    } else {
+      assert.ok(parsed.arch === "x64" || parsed.arch === "arm64");
+    }
+  });
+
+  it("parses --arch/--out-dir/--nsh-out/--iscc/--entry/--keep-nsh-out", () => {
+    const parsed = parsePackageWindowsArgs([
+      "--arch",
+      "arm64",
+      "--out-dir",
+      "dist-release",
+      "--nsh-out",
+      "tmp/nsh",
+      "--iscc",
+      "C:\\fake\\ISCC.exe",
+      "--entry",
+      "app/App.tsx",
+      "--keep-nsh-out",
+    ]);
+    assert.deepEqual(parsed, {
+      arch: "arm64",
+      outDir: "dist-release",
+      nshOut: "tmp/nsh",
+      entry: "app/App.tsx",
+      iscc: "C:\\fake\\ISCC.exe",
+      keepNshOut: true,
+    });
+  });
+
+  it("parses --flag=value forms", () => {
+    const parsed = parsePackageWindowsArgs(["--arch=x64", "--out-dir=release", "--nsh-out=.nsh/out"]);
+    assert.equal(parsed.arch, "x64");
+    assert.equal(parsed.outDir, "release");
+    assert.equal(parsed.nshOut, ".nsh/out");
+  });
+
+  it("rejects a bad arch", () => {
+    assert.throws(() => parsePackageWindowsArgs(["--arch", "riscv64"]), /invalid --arch/);
+    assert.throws(() => parsePackageWindowsArgs(["--arch", "arm"]), /invalid --arch/);
+  });
+
+  it("rejects unknown flags, including --version/--build", () => {
+    assert.throws(() => parsePackageWindowsArgs(["--version", "0.1.19"]), /unknown argument/);
+    assert.throws(() => parsePackageWindowsArgs(["--build", "10019"]), /unknown argument/);
+    assert.throws(() => parsePackageWindowsArgs(["--frobnicate"]), /unknown argument/);
+    assert.throws(() => parsePackageWindowsArgs(["--version=0.1.19"]), /unknown argument/);
+  });
+
+  it("rejects missing values", () => {
+    assert.throws(() => parsePackageWindowsArgs(["--arch"]), /--arch requires a value/);
+    assert.throws(() => parsePackageWindowsArgs(["--out-dir"]), /--out-dir requires a value/);
+    assert.throws(() => parsePackageWindowsArgs(["--nsh-out"]), /--nsh-out requires a value/);
+    assert.throws(() => parsePackageWindowsArgs(["--iscc"]), /--iscc requires a value/);
+    assert.throws(() => parsePackageWindowsArgs(["--arch", "x64", "--out-dir"]), /--out-dir requires a value/);
+  });
+});
+
+describe("findIscc", () => {
+  it("prefers the ISCC env var when the path exists", () => {
+    const found = findIscc({
+      env: { ISCC: "C:\\custom\\ISCC.exe" },
+      which: () => "C:\\path\\ISCC.exe",
+      exists: (path) => path === "C:\\custom\\ISCC.exe",
+    });
+    assert.equal(found, "C:\\custom\\ISCC.exe");
+  });
+
+  it("falls through to PATH when the ISCC env var does not exist", () => {
+    const found = findIscc({
+      env: { ISCC: "C:\\missing\\ISCC.exe" },
+      which: (name) => (name === "ISCC.exe" ? "C:\\path\\ISCC.exe" : undefined),
+      exists: () => false,
+    });
+    assert.equal(found, "C:\\path\\ISCC.exe");
+  });
+
+  it("probes PATH next when ISCC is unset", () => {
+    const found = findIscc({
+      env: {},
+      which: (name) => (name === "ISCC.exe" ? "D:\\tools\\ISCC.exe" : undefined),
+      exists: () => false,
+    });
+    assert.equal(found, "D:\\tools\\ISCC.exe");
+  });
+
+  it("falls back to the Inno Setup 6 default under %LOCALAPPDATA%", () => {
+    const localAppData = "C:\\Users\\Test\\AppData\\Local";
+    const expected = join(localAppData, "Programs", "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: { LOCALAPPDATA: localAppData },
+      which: () => undefined,
+      exists: (path) => path === expected,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("honours an explicit localAppData override", () => {
+    const localAppData = "C:\\elsewhere\\Local";
+    const expected = join(localAppData, "Programs", "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: {},
+      localAppData,
+      which: () => undefined,
+      exists: (path) => path === expected,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("returns undefined when ISCC is absent everywhere", () => {
+    const found = findIscc({
+      env: { LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local" },
+      which: () => undefined,
+      exists: () => false,
+    });
+    assert.equal(found, undefined);
+    assert.equal(findIscc({ env: {}, which: () => undefined, exists: () => false }), undefined);
+  });
+
+  it("ignores an empty ISCC env var", () => {
+    const found = findIscc({
+      env: { ISCC: "" },
+      which: () => "C:\\path\\ISCC.exe",
+      exists: () => false,
+    });
+    assert.equal(found, "C:\\path\\ISCC.exe");
+  });
+});
+
+describe("computeCombinatorialVersion", () => {
+  it("derives 0.1.19 / build 10019 from 0.1 + commit count 19", () => {
+    assert.deepEqual(computeCombinatorialVersion(0, 1, 19), { version: "0.1.19", build: 10019 });
+  });
+
+  it("derives 1.2.5 / build 1020005 from 1.2 + commit count 5", () => {
+    assert.deepEqual(computeCombinatorialVersion(1, 2, 5), { version: "1.2.5", build: 1020005 });
+  });
+
+  it("rejects patch >= 10000", () => {
+    assert.throws(() => computeCombinatorialVersion(0, 1, 10000), /patch.*>= 10000/);
+    assert.throws(() => computeCombinatorialVersion(0, 1, 12345), /patch.*>= 10000/);
+  });
+
+  it("rejects negative and non-integer inputs", () => {
+    assert.throws(() => computeCombinatorialVersion(-1, 1, 1), /major must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0, -1, 1), /minor must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0, 1, -1), /patch must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0, 1, 1.5), /patch must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0.5, 1, 1), /major must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0, 1.5, 1), /minor must be a non-negative integer/);
+    assert.throws(() => computeCombinatorialVersion(0, 1, Number.NaN), /patch must be a non-negative integer/);
+  });
+
+  it("accepts patch 9999 (the largest value that fits)", () => {
+    assert.deepEqual(computeCombinatorialVersion(0, 1, 9999), { version: "0.1.9999", build: 19999 });
+  });
+});
+
+describe("parseReleaseVersion / zip + .iss validation", () => {
+  it("splits major.minor from a major.minor.patch version", () => {
+    assert.deepEqual(parseReleaseVersion("0.1.0"), { major: 0, minor: 1 });
+    assert.deepEqual(parseReleaseVersion("1.2.5"), { major: 1, minor: 2 });
+    assert.throws(() => parseReleaseVersion("0.1"), /not of the form major\.minor\.patch/);
+    assert.throws(() => parseReleaseVersion("v0.1.0"), /not of the form major\.minor\.patch/);
+  });
+
+  it("validateZipEntries requires exe, bundle.nshc and app.json", () => {
+    validateZipEntries(["Sync Doodad.exe", "nsh/bundle.nshc", "nsh/app.json"], APP_NAME);
+    assert.throws(
+      () => validateZipEntries(["Sync Doodad.exe", "nsh/app.json"], APP_NAME),
+      /missing required entries.*nsh\/bundle\.nshc/,
+    );
+  });
+
+  it("validateIssArch accepts the matching token and rejects the other", () => {
+    validateIssArch(issText("x64compatible"), "x64");
+    validateIssArch(issText("arm64"), "arm64");
+    assert.throws(() => validateIssArch(issText("x64compatible"), "arm64"), /does not allow arm64/);
+    assert.throws(() => validateIssArch(issText("arm64"), "x64"), /does not allow x64/);
+    assert.throws(() => validateIssArch("[Setup]\n", "x64"), /no ArchitecturesAllowed/);
+  });
+});
+
+describe("packageWindows (fake nsh / ISCC)", () => {
+  it("happy path A: uses the installer `nsh package` produced and writes SHA256SUMS", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: true });
+    const result = await packageWindows(
+      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      fakeDeps(runner),
+    );
+
+    assert.equal(result.version, "0.1.19");
+    assert.equal(result.build, 10019);
+    assert.equal(result.patch, 19);
+    assert.equal(result.installerSource, "nsh");
+    assert.deepEqual(
+      [...result.entryNames].sort(),
+      ["Sync Doodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
+    );
+
+    const zipPath = join(root, "release", "syncdoodad-0.1.19-windows-x64.zip");
+    const setupPath = join(root, "release", "syncdoodad-0.1.19-windows-x64-setup.exe");
+    assert.equal(result.zipPath, zipPath);
+    assert.equal(result.setupPath, setupPath);
+    assert.equal(await readFile(setupPath, "utf8"), "fake installer (nsh)");
+    assert.deepEqual(
+      zipEntryNames(await readFile(zipPath)).sort(),
+      ["Sync Doodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
+    );
+
+    const sums = await readFile(result.sha256sumsPath, "utf8");
+    const entries = sums.trim().split("\n").map((line) => line.split(/\s+/));
+    assert.deepEqual(
+      entries.map(([, name]) => name).sort(),
+      ["syncdoodad-0.1.19-windows-x64-setup.exe", "syncdoodad-0.1.19-windows-x64.zip"].sort(),
+    );
+    for (const [hash, name] of entries) {
+      assert.equal(hash, sha256Hex(await readFile(join(root, "release", name as string))));
+    }
+
+    // Only `nsh` ran; the nsh-out staging dir is cleaned up by default.
+    assert.equal(runner.calls.length, 1);
+    assert.equal(runner.calls[0]?.command, "nsh");
+    assert.equal(await pathExists(result.nshOutDir), false);
+  });
+
+  it("happy path B: compiles the installer with the fake ISCC.exe from PATH", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: false });
+    const result = await packageWindows(
+      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      fakeDeps(runner, "19", {
+        which: (name) => (name === "ISCC.exe" ? "C:\\fake\\ISCC.exe" : undefined),
+        exists: () => false,
+      }),
+    );
+
+    assert.equal(result.installerSource, "iscc");
+    assert.equal(runner.calls.length, 2);
+    const isccCall = runner.calls[1];
+    assert.equal(isccCall?.command, "C:\\fake\\ISCC.exe");
+    assert.deepEqual(isccCall?.args, [join(resolve(root, ".nsh/out"), `${APP_NAME}.iss`)]);
+    assert.equal(isccCall?.cwd, resolve(root, ".nsh/out"));
+
+    const setupPath = join(root, "release", "syncdoodad-0.1.19-windows-x64-setup.exe");
+    assert.equal(await readFile(setupPath, "utf8"), "fake installer (iscc)");
+    const sums = await readFile(result.sha256sumsPath, "utf8");
+    assert.match(sums, /syncdoodad-0\.1\.19-windows-x64\.zip/);
+    assert.match(sums, /syncdoodad-0\.1\.19-windows-x64-setup\.exe/);
+  });
+
+  it("happy path B (explicit --iscc): uses the given ISCC.exe path", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: false });
+    const result = await packageWindows(
+      {
+        rootDir: root,
+        arch: "x64",
+        outDir: "release",
+        nshOut: ".nsh/out",
+        iscc: "C:\\explicit\\ISCC.exe",
+      },
+      fakeDeps(runner, "19", { exists: (path) => path === "C:\\explicit\\ISCC.exe" }),
+    );
+
+    assert.equal(result.installerSource, "iscc");
+    assert.equal(runner.calls[1]?.command, "C:\\explicit\\ISCC.exe");
+    assert.equal(
+      await readFile(join(root, "release", "syncdoodad-0.1.19-windows-x64-setup.exe"), "utf8"),
+      "fake installer (iscc)",
+    );
+  });
+
+  it("end-to-end: derives --app-version 0.1.19 --build 10019 from dist/release.json 0.1 and git count 19", async () => {
+    const root = await fixtureRoot("0.1.0");
+    const runner = fakeRunner({ withSetup: true });
+    const gitArgs: Array<readonly string[]> = [];
+    const result = await packageWindows(
+      { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+      {
+        run: runner.run,
+        gitRun: gitRunnerReturning("19", gitArgs),
+        platform: "win32",
+        env: {},
+      },
+    );
+
+    assert.deepEqual(gitArgs, [["rev-list", "--count", "HEAD"]]);
+    const nshCall = runner.calls[0];
+    assert.equal(nshCall?.command, "nsh");
+    assert.deepEqual(nshCall?.args.slice(0, 4), ["package", "--target", "windows", "-o"]);
+    assert.equal(nshCall?.args[(nshCall?.args.indexOf("--app-version") ?? -1) + 1], "0.1.19");
+    assert.equal(nshCall?.args[(nshCall?.args.indexOf("--build") ?? -1) + 1], "10019");
+    assert.equal(nshCall?.cwd, resolve(root));
+    assert.equal(result.version, "0.1.19");
+    assert.equal(result.build, 10019);
+  });
+
+  it("fails naming JRSoftware.InnoSetup 6.7.3 when no ISCC.exe exists anywhere", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: false });
+    await assert.rejects(
+      packageWindows(
+        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        fakeDeps(runner, "19", { which: () => undefined, exists: () => false }),
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /ISCC\.exe not found/);
+        assert.match(error.message, /JRSoftware\.InnoSetup/);
+        assert.match(error.message, /6\.7\.3/);
+        return true;
+      },
+    );
+  });
+
+  it("rejects a zip missing nsh/bundle.nshc", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({
+      withSetup: true,
+      zipEntries: [
+        { name: "Sync Doodad.exe", data: Buffer.from("fake exe") },
+        { name: "nsh/app.json", data: Buffer.from("{}") },
+      ],
+    });
+    await assert.rejects(
+      packageWindows(
+        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        fakeDeps(runner),
+      ),
+      /missing required entries.*nsh\/bundle\.nshc/,
+    );
+  });
+
+  it("rejects an x64 .iss for --arch arm64", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: true, issText: issText("x64compatible") });
+    await assert.rejects(
+      packageWindows(
+        { rootDir: root, arch: "arm64", outDir: "release", nshOut: ".nsh/out" },
+        fakeDeps(runner),
+      ),
+      /does not allow arm64/,
+    );
+  });
+
+  it("rejects an arm64 .iss for --arch x64", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: true, issText: issText("arm64") });
+    await assert.rejects(
+      packageWindows(
+        { rootDir: root, arch: "x64", outDir: "release", nshOut: ".nsh/out" },
+        fakeDeps(runner),
+      ),
+      /does not allow x64/,
+    );
+  });
+
+  it("accepts a matching arm64 .iss for --arch arm64", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: true, issText: issText("arm64") });
+    const result = await packageWindows(
+      { rootDir: root, arch: "arm64", outDir: "release", nshOut: ".nsh/out" },
+      fakeDeps(runner),
+    );
+    assert.equal(result.arch, "arm64");
+    assert.equal(result.setupPath, join(root, "release", "syncdoodad-0.1.19-windows-arm64-setup.exe"));
+  });
+
+  it("rejects a non-win32 host platform", async () => {
+    const root = await fixtureRoot();
+    const runner = fakeRunner({ withSetup: true });
+    await assert.rejects(
+      packageWindows(
+        { rootDir: root, arch: "x64" },
+        { run: runner.run, gitRun: gitRunnerReturning("19"), platform: "linux", env: {} },
+      ),
+      /Windows-only/,
+    );
+  });
+});
