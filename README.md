@@ -32,14 +32,16 @@ Implemented and tested:
   driven over the REST API (`/rest/events`), with pause-on-launch /
   unpause-after-extract and orphan-safe shutdown.
 - **Release pipeline** — unsigned Windows NSH native zip + Inno Setup 6
-  installer (x64 and arm64) with `SHA256SUMS`; see
-  [Releasing](#releasing).
+  installer (x64 and arm64), plus six Linux formats (tar.gz, AppImage,
+  Flatpak, deb, RPM, Arch) for x86_64 and aarch64, with a merged
+  `SHA256SUMS`; see [Releasing](#releasing).
 
 Not shipped in 0.1.0 (roadmap, not features):
 
 - Other games, including Dark Souls I–III.
 - Cloud sync links (Google Drive, OneDrive, ProtonDrive).
 - Heroic Games Launcher integration.
+- macOS binary packaging — deferred; there are no macOS artifacts yet.
 - Ed25519 `.nshpkg` signing — 0.1.0 releases are unsigned.
 - Syncthing bundling — off by default; the release requires Syncthing
   on `PATH`. Bundling was only an option of the dropped headless
@@ -109,9 +111,13 @@ Global flags: `--config <path>` (JSON: `wowDir`, `appData`,
 
 ## Using a release
 
-Releases are Windows-only NSH native artifacts (see
+Releases are NSH native artifacts for Windows and Linux; macOS is
+deferred (see
 [What is in a release](#what-is-in-a-release) and
-[Releasing](#releasing)); there is no JS-bundle archive to extract:
+[Releasing](#releasing)). There is no JS-bundle archive to extract.
+Every release requires Syncthing on `PATH`; it is not bundled.
+
+### Windows
 
 - `syncdoodad-<version>-windows-<arch>.zip` — the native app:
   `Sync Doodad.exe` beside its `nsh/` bundle (`bundle.nshc`,
@@ -122,36 +128,115 @@ Releases are Windows-only NSH native artifacts (see
   Release. Verify with `sha256sum -c SHA256SUMS` (or `Get-FileHash`
   on Windows) before installing.
 
-Releases require Syncthing on `PATH`; it is not bundled. The
-headless scripts (`scripts/compile.ts` → `dist/syncdoodad.mjs`, and
+### Linux
+
+Pick the build for your processor: `x86_64` or `aarch64`. All six
+formats require Syncthing on `PATH`.
+
+The tar.gz and AppImage need GTK 4 (4.14 or later), Pango, and
+WebKitGTK 6.0 at runtime. The deb and RPM declare those dependencies
+and the package manager installs them; the Flatpak brings its own
+GNOME runtime; the Arch package's `.PKGINFO` declares `gtk4` and
+`webkitgtk-6.0`.
+
+| Distribution | Runtime install |
+| --- | --- |
+| Debian, Ubuntu | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
+| Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
+| Arch | `sudo pacman -S gtk4 webkitgtk-6.0` |
+
+- `syncdoodad-<version>-linux-<arch>.tar.gz` — standalone archive:
+  extract it, put the executable on `PATH`, and copy the desktop entry
+  where desktops find it:
+
+  ```bash
+  mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  tar -xzf syncdoodad-<version>-linux-<arch>.tar.gz -C ~/.local/opt
+  ln -sf ~/.local/opt/"Sync Doodad"/"Sync Doodad" ~/.local/bin/"Sync Doodad"
+  cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.desktop ~/.local/share/applications/
+  # Only if the archive contains com.cybtachyon.syncdoodad.png — nsh.json
+  # currently sets no icon, so a build may not include one:
+  # cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.png ~/.local/share/icons/hicolor/256x256/apps/
+  ```
+
+  Make sure `~/.local/bin` is on your `PATH`. The executable finds its
+  `nsh/` directory through the link.
+- `syncdoodad-<version>-linux-<arch>.AppImage`:
+
+  ```bash
+  chmod +x syncdoodad-<version>-linux-<arch>.AppImage
+  ./syncdoodad-<version>-linux-<arch>.AppImage
+  ```
+
+  Set `APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
+- `syncdoodad-<version>-linux-<arch>.flatpak`:
+
+  ```bash
+  flatpak install --user ./syncdoodad-<version>-linux-<arch>.flatpak
+  flatpak run com.cybtachyon.syncdoodad
+  ```
+- `syncdoodad_<version>_<amd64|arm64>.deb` (Debian/Ubuntu; `amd64` is
+  the x86_64 build, `arm64` the aarch64 build):
+
+  ```bash
+  sudo apt install ./syncdoodad_<version>_<amd64|arm64>.deb
+  ```
+- `syncdoodad-<version>-1.<arch>.rpm` (Fedora/openSUSE):
+
+  ```bash
+  sudo dnf install ./syncdoodad-<version>-1.<arch>.rpm
+  ```
+- `syncdoodad-<version>-1-<arch>.pkg.tar.zst` (Arch):
+
+  ```bash
+  sudo pacman -U ./syncdoodad-<version>-1-<arch>.pkg.tar.zst
+  ```
+
+Verify `SHA256SUMS` from the directory containing the downloaded
+files (`sha256sum -c SHA256SUMS`) before installing.
+
+The headless scripts (`scripts/compile.ts` → `dist/syncdoodad.mjs`, and
 `scripts/build-release.ts`) are local-only development tools for the
 Quick Start above, not release artifacts.
 
 ## What is in a release
 
-- Windows only: `syncdoodad-<version>-windows-x64.zip` and
+- Windows: `syncdoodad-<version>-windows-x64.zip` and
   `syncdoodad-<version>-windows-x64-setup.exe` (from `windows-latest`),
-  plus the same pair for `arm64` (from `windows-11-arm`), and one merged
-  `SHA256SUMS`. The zip contains the native `Sync Doodad.exe` beside its
-  `nsh/` bundle; the `-setup.exe` is the Inno Setup 6 installer.
+  plus the same pair for `arm64` (from `windows-11-arm`). The zip
+  contains the native `Sync Doodad.exe` beside its `nsh/` bundle; the
+  `-setup.exe` is the Inno Setup 6 installer.
+- Linux, six formats per arch — `x86_64` (from `ubuntu-24.04`) and
+  `aarch64` (from `ubuntu-24.04-arm`):
+  `syncdoodad-<version>-linux-<arch>.tar.gz`,
+  `syncdoodad-<version>-linux-<arch>.AppImage`, and
+  `syncdoodad-<version>-linux-<arch>.flatpak`, plus the native-named
+  `syncdoodad_<version>_<amd64|arm64>.deb`,
+  `syncdoodad-<version>-1.<arch>.rpm`, and
+  `syncdoodad-<version>-1-<arch>.pkg.tar.zst`.
+- One merged `SHA256SUMS` covering every artifact.
 - Built by `scripts/generate.ts` → `scripts/package-windows.ts`
-  (`nsh package --target windows`) and published by
+  (`nsh package --target windows`) and `scripts/package-linux.ts`
+  (`nsh package --target linux`), and published by
   `.github/workflows/release.yml` on a `v*` tag (or by manual
   `workflow_dispatch` for an existing tag). The headless JS-bundle
   archives (`scripts/compile.ts` → `scripts/build-release.ts`) are no
-  longer built by the release workflow, and Linux/macOS binary
-  packaging is deferred — there are no Linux/macOS artifacts yet. All
-  artifacts are **unsigned**; `.nshpkg` signing is deferred until a
-  maintainer key exists. Releases require Syncthing on `PATH`; it is
-  not bundled.
+  longer built by the release workflow. All artifacts are
+  **unsigned**; `.nshpkg` signing is deferred until a maintainer key
+  exists. macOS binary packaging is deferred — there are no macOS
+  artifacts yet. Releases require Syncthing on `PATH`; it is not
+  bundled.
 
 ## Releasing
 
-Releases are Windows-only and unsigned. The version is combinatorial:
-major and minor come from `package.json`, and the patch is automatic.
-Only a maintainer pushes a release tag.
+Releases are Windows and Linux, and unsigned. macOS binary packaging
+is deferred. The version is combinatorial: major and minor come from
+`package.json`, and the patch is automatic. Only a maintainer pushes
+a release tag.
 
 ### Prerequisites
+
+#### Windows
 
 - Windows, with `pnpm install` done.
 - NSH 0.10.1 (pinned in `mise.toml`; CI installs it via
@@ -165,12 +250,43 @@ Only a maintainer pushes a release tag.
 - A Windows runner for the dry run below; in CI the build jobs run on
   `windows-latest` (x64) and `windows-11-arm` (arm64).
 
+#### Linux
+
+Linux packaging must run on Linux — WSL2 (Ubuntu 24.04) or a native
+Linux machine/container. `package-linux.ts` refuses other platforms,
+and `nsh package` builds for the host processor and glibc, so package
+on Ubuntu 24.04 (the recommended base), not a newer distribution.
+
+- Node ≥ 22 and pnpm 12.30.1 (via `mise`; `mise.toml` pins Node
+  26.15.1), NSH 0.10.1, and git, with `pnpm install` done.
+- GTK/WebKit build dependencies:
+
+  ```bash
+  sudo apt-get update
+  sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev clang pkg-config zstd
+  ```
+
+- `appimagetool` 1.9.1 (the version CI pins) on `PATH`, or via
+  `NSH_APPIMAGETOOL`, with `APPIMAGE_EXTRACT_AND_RUN=1` where FUSE is
+  unavailable.
+- `flatpak` and `flatpak-builder`, plus the Flathub remote, for a real
+  `.flatpak` bundle:
+
+  ```bash
+  sudo apt-get install -y flatpak flatpak-builder
+  flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+  ```
+
+  Without `flatpak-builder` the run fails naming it — there is no
+  manifest-only fallback.
+
 ### How versioning works
 
 Bump **major/minor only** in `package.json` (and `nsh.json`
 `version`/`build` if they diverge). `scripts/generate.ts` copies the
 `package.json` version into `dist/release.json`, and
-`scripts/package-windows.ts` derives the rest:
+`scripts/package-windows.ts` / `scripts/package-linux.ts` derive the
+rest:
 
 - **patch** = `git rev-list --count HEAD` (the commit count) — never
   hand-edit a patch number.
@@ -182,6 +298,8 @@ Example: `package.json` `0.2.0` at commit count 42 → release `0.2.42`.
 
 ### Local dry run
 
+#### Windows
+
 ```powershell
 pnpm run tsx -- scripts/generate.ts
 pnpm run tsx -- scripts/package-windows.ts --arch x64
@@ -192,6 +310,49 @@ This writes `release/syncdoodad-<version>-windows-x64.zip`,
 `release/SHA256SUMS`. Verify the checksums from inside `release/`
 (`sha256sum -c SHA256SUMS`, or compare with `Get-FileHash` on
 Windows) before publishing.
+
+#### Linux
+
+```bash
+pnpm run tsx -- scripts/generate.ts
+pnpm run tsx -- scripts/package-linux.ts --arch x86_64
+```
+
+Use `--arch aarch64` on an ARM host; when `--arch` is omitted the
+script defaults from the host processor. `--formats` (comma-separated
+`tar.gz,appimage,flatpak,deb,rpm,arch`) builds a subset instead of
+all six. This writes to `release/`:
+
+| Format | File |
+| --- | --- |
+| tar.gz | `syncdoodad-<version>-linux-<arch>.tar.gz` |
+| AppImage | `syncdoodad-<version>-linux-<arch>.AppImage` |
+| Flatpak | `syncdoodad-<version>-linux-<arch>.flatpak` |
+| deb | `syncdoodad_<version>_<amd64\|arm64>.deb` |
+| RPM | `syncdoodad-<version>-1.<arch>.rpm` |
+| Arch | `syncdoodad-<version>-1-<arch>.pkg.tar.zst` |
+| Checksums | `SHA256SUMS` |
+
+`<arch>` is `x86_64` or `aarch64` — except the deb row, which uses
+the native `amd64` / `arm64` tokens. Validate from inside `release/`:
+
+```bash
+sha256sum -c SHA256SUMS
+file *
+tar -tzf syncdoodad-<version>-linux-<arch>.tar.gz
+dpkg-deb -I syncdoodad_<version>_<amd64|arm64>.deb
+rpm -qip syncdoodad-<version>-1.<arch>.rpm
+tar --zstd -tf syncdoodad-<version>-1-<arch>.pkg.tar.zst | grep -qx '.PKGINFO'
+flatpak install --user --from-type=file --from syncdoodad-<version>-linux-<arch>.flatpak
+flatpak run com.cybtachyon.syncdoodad
+chmod +x syncdoodad-<version>-linux-<arch>.AppImage
+./syncdoodad-<version>-linux-<arch>.AppImage --appimage-version
+```
+
+The `rpm` checks need the `rpm` package installed. A GUI launch needs
+a desktop session: on a headless WSL2/CI host, validate structure and
+checksums only (the AppImage `--appimage-version` check above instead
+of launching it) and say so.
 
 ### Publishing
 
@@ -215,12 +376,16 @@ Windows) before publishing.
 What the workflow publishes: a `verify` job (`scripts/verify.ts
 --strict`), then per-arch Windows builds (`scripts/generate.ts`, Inno
 Setup 6 pinned in `.github/workflows/release.yml`,
-`scripts/package-windows.ts --arch x64|arm64`), then a
+`scripts/package-windows.ts --arch x64|arm64`) and per-arch Linux
+builds (`scripts/generate.ts`, `appimagetool` pinned to 1.9.1,
+`scripts/package-linux.ts --arch x86_64|aarch64` on `ubuntu-24.04` /
+`ubuntu-24.04-arm`), then a
 `publish` job only that verifies and merges every `SHA256SUMS` and
 creates the GitHub Release with the Windows x64 and arm64 zips and
-`-setup.exe` installers plus the merged `SHA256SUMS`. Artifacts are
-unsigned (no `.nshpkg`, no signing); Linux/macOS binary packaging is
-deferred, so no Linux/macOS artifacts are published.
+`-setup.exe` installers, the Linux six formats for x86_64 and
+aarch64, and the merged `SHA256SUMS`. Artifacts are unsigned (no
+`.nshpkg`, no signing); macOS binary packaging is deferred, so no
+macOS artifacts are published.
 
 ## Development
 

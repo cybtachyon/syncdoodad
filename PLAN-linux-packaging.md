@@ -80,7 +80,7 @@ Answers recorded below after the questionnaire.
 
 ### Phase 4 — Documentation & final verification
 
-- [ ] [TASK-008-readme-update](./docs/PLAN-linux-packaging-TASK-008-readme-update.md)
+- [x] [TASK-008-readme-update](./docs/PLAN-linux-packaging-TASK-008-readme-update.md)
 - [ ] [TASK-009-final-verification](./docs/PLAN-linux-packaging-TASK-009-final-verification.md)
 
 ## Dependencies
