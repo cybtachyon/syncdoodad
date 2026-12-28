@@ -100,5 +100,96 @@ jobs:
           export PATH="$bin_dir:$PATH"
           prek --version
 
+      # actionlint 1.7.12 (pinned in mise.toml and
+      # .pre-commit-config.yaml), installed before `prek run` so the
+      # actionlint-system hook fails rather than silently skipping when
+      # the binary is absent. Direct pinned download with SHA-256
+      # verification, mirroring the Inno Setup / appimagetool steps in
+      # release.yml; the hashes are from the v1.7.12 release's
+      # actionlint_1.7.12_checksums.txt, cross-checked against the
+      # GitHub API asset digests. Upstream's
+      # scripts/download-actionlint.bash is bash-only, so Windows gets
+      # the pwsh equivalent below. act is local-only and is NOT
+      # installed in CI.
+      - name: Install actionlint (pinned 1.7.12)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="1.7.12"
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)
+              asset_os="linux"; arch="amd64"
+              expected="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+              ;;
+            Linux-ARM64)
+              asset_os="linux"; arch="arm64"
+              expected="325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+              ;;
+            macOS-X64)
+              asset_os="darwin"; arch="amd64"
+              expected="5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644"
+              ;;
+            macOS-ARM64)
+              asset_os="darwin"; arch="arm64"
+              expected="aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f"
+              ;;
+            *)
+              echo "unsupported runner: $RUNNER_OS-$RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+          asset="actionlint_${version}_${asset_os}_${arch}.tar.gz"
+          archive="$RUNNER_TEMP/$asset"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v$version/$asset"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
+          else
+            actual="$(sha256sum "$archive" | awk '{print $1}')"
+          fi
+          if [ "$actual" != "$expected" ]; then
+            echo "actionlint $version ($asset) SHA-256 mismatch: expected $expected, got $actual" >&2
+            exit 1
+          fi
+          install_dir="$RUNNER_TEMP/actionlint-bin"
+          mkdir -p "$install_dir"
+          tar -xzf "$archive" -C "$install_dir" actionlint
+          chmod +x "$install_dir/actionlint"
+          echo "$install_dir" >> "$GITHUB_PATH"
+          "$install_dir/actionlint" --version
+
+      - name: Install actionlint (pinned 1.7.12)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = '1.7.12'
+          switch ($env:PROCESSOR_ARCHITECTURE) {
+            'AMD64' { $arch = 'amd64'; $expectedSha256 = '6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9' }
+            'ARM64' { $arch = 'arm64'; $expectedSha256 = 'cadcf7ea4efe3a68728893813643cebe1185e5b1d4be5b96245f65c9a4d5ea41' }
+            default { throw "unsupported PROCESSOR_ARCHITECTURE: $env:PROCESSOR_ARCHITECTURE" }
+          }
+          $asset = "actionlint_${version}_windows_$arch.zip"
+          $url = "https://github.com/rhysd/actionlint/releases/download/v$version/$asset"
+          $installDir = Join-Path $env:RUNNER_TEMP 'actionlint-bin'
+          New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+          $archive = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "actionlint $version ($asset) SHA-256 mismatch: expected $expectedSha256, got $actualSha256 ($url)"
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $installDir -Force
+          Remove-Item -LiteralPath $archive -Force
+          $exe = Join-Path $installDir 'actionlint.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            throw "actionlint.exe not found after extracting $asset"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $installDir
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "actionlint --version exited with code $LASTEXITCODE"
+          }
+
       - name: prek (lint hooks, all files)
         run: prek run --all-files

@@ -46,7 +46,7 @@ Phase 2 — Prek workflow lint (actionlint)
 
 Phase 3 — CI enforcement (Q3 = enforce)
 
-- [ ] [TASK-005-ci-install-actionlint](./docs/PLAN-act-prek-TASK-005-ci-install-actionlint.md)
+- [x] [TASK-005-ci-install-actionlint](./docs/PLAN-act-prek-TASK-005-ci-install-actionlint.md)
 
 Phase 4 — Documentation
 
