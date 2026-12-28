@@ -79,7 +79,7 @@ says otherwise).
 
 ### Phase 1 — Research
 
- - [ ] [TASK-001-research-action-matrix](./docs/PLAN-actions-update-TASK-001-research-action-matrix.md)
+ - [x] [TASK-001-research-action-matrix](./docs/PLAN-actions-update-TASK-001-research-action-matrix.md)
 
 ### Phase 2 — Implementation
 
