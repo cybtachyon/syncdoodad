@@ -78,7 +78,7 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 ### Phase 3 — CI installers
 
 - [x] [TASK-005-ci-installer](./docs/PLAN-arbitre-migration-TASK-005-ci-installer.md)
-- [ ] [TASK-006-release-installer](./docs/PLAN-arbitre-migration-TASK-006-release-installer.md)
+- [x] [TASK-006-release-installer](./docs/PLAN-arbitre-migration-TASK-006-release-installer.md)
 
 ### Phase 4 — Workflow remediation
 
