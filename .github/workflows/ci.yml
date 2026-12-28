@@ -84,8 +84,11 @@ jobs:
       # tool install. uv is not preinstalled on GitHub runners, so
       # set it up first; the bin dir is appended to GITHUB_PATH for
       # the `prek run` step below.
+      # Pinned to the exact patch tag: astral-sh/setup-uv publishes no
+      # floating major tag for v8+ (only v10.4.2, v10.4.1, ...), so
+      # `@v10` does not resolve. Bump this patch pin when v10.x moves.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install prek
         shell: bash
