@@ -64,7 +64,7 @@ test fixtures, README install paths) and a regression guard.
 ### Phase 3 — Review and verification
 
 - [x] [TASK-005-refactor-review](./docs/PLAN-linux-name-TASK-005-refactor-review.md)
-- [ ] [TASK-006-verify-and-audit](./docs/PLAN-linux-name-TASK-006-verify-and-audit.md)
+- [x] [TASK-006-verify-and-audit](./docs/PLAN-linux-name-TASK-006-verify-and-audit.md)
 
 ## Task dependencies
 
