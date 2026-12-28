@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -9,6 +9,10 @@ import { createZip, zipEntryNames } from "../scripts/build-release.js";
 import {
   computeCombinatorialVersion,
   findIscc,
+  INNO_SETUP_DOWNLOAD_URL,
+  INNO_SETUP_RELEASE_TAG,
+  INNO_SETUP_SHA256,
+  INNO_SETUP_VERSION,
   packageWindows,
   parsePackageWindowsArgs,
   parseReleaseVersion,
@@ -361,6 +365,42 @@ describe("findIscc", () => {
       exists: () => false,
     });
     assert.equal(found, "C:\\path\\ISCC.exe");
+  });
+});
+
+describe("Inno Setup pin stays in sync with release.yml", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+
+  it("workflow job env carries the same version and SHA-256 as the TS constants", () => {
+    const version = /^\s+INNO_SETUP_VERSION: "([^"]+)"$/m.exec(workflow)?.[1];
+    const sha256 = /^\s+INNO_SETUP_SHA256: "([^"]+)"$/m.exec(workflow)?.[1];
+    assert.equal(version, INNO_SETUP_VERSION);
+    assert.equal(sha256, INNO_SETUP_SHA256);
+    // The SHA-256 appears exactly once in the workflow (the env pin);
+    // the install step must read it from env, not inline a second copy.
+    assert.equal(workflow.split(INNO_SETUP_SHA256).length - 1, 1);
+    assert.match(workflow, /\$env:INNO_SETUP_SHA256/);
+  });
+
+  it("release tag and download URL are derived from the pinned version", () => {
+    assert.equal(INNO_SETUP_RELEASE_TAG, `is-${INNO_SETUP_VERSION.replaceAll(".", "_")}`);
+    assert.equal(
+      INNO_SETUP_DOWNLOAD_URL,
+      `https://github.com/jrsoftware/issrc/releases/download/${INNO_SETUP_RELEASE_TAG}/` +
+        `innosetup-${INNO_SETUP_VERSION}.exe`,
+    );
+  });
+
+  it("workflow Verify ISCC.exe probes the same locations, in findIscc order", () => {
+    const order = [
+      '"$env:LOCALAPPDATA\\Programs\\Inno Setup 6\\ISCC.exe"',
+      '"${env:ProgramFiles(x86)}\\Inno Setup 6\\ISCC.exe"',
+      '"$env:ProgramFiles\\Inno Setup 6\\ISCC.exe"',
+    ].map((candidate) => workflow.indexOf(candidate));
+    assert.ok(order.every((index) => index >= 0), `missing ISCC candidate in workflow: ${order}`);
+    const [first, second, third] = order;
+    assert.ok(first !== undefined && second !== undefined && third !== undefined);
+    assert.ok(first < second && second < third, `ISCC candidates out of order: ${order}`);
   });
 });
 

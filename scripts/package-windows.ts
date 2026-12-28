@@ -192,30 +192,29 @@ function issSetupTokens(issText: string, key: string): string[] | undefined {
  */
 export function validateIssArch(issText: string, arch: PackageWindowsArch): void {
   const required = arch === "x64" ? "x64compatible" : "arm64";
-  const allowed = issSetupTokens(issText, "ArchitecturesAllowed");
-  if (allowed === undefined) {
-    throw new Error(
-      `.iss has no ArchitecturesAllowed entry; cannot verify the installer arch for --arch ${arch}`,
-    );
-  }
+  const allowed = issArchTokens(issText, "ArchitecturesAllowed", arch);
   if (!allowed.includes(required)) {
     throw new Error(
       `.iss ArchitecturesAllowed=${allowed.join(" ")} does not allow ${arch} ` +
         `(requires ${required}); refusing to ship a wrong-arch installer`,
     );
   }
-  const installIn64BitMode = issSetupTokens(issText, "ArchitecturesInstallIn64BitMode");
-  if (installIn64BitMode === undefined) {
-    throw new Error(
-      `.iss has no ArchitecturesInstallIn64BitMode entry; cannot verify the installer arch for --arch ${arch}`,
-    );
-  }
+  const installIn64BitMode = issArchTokens(issText, "ArchitecturesInstallIn64BitMode", arch);
   if (!installIn64BitMode.includes(required)) {
     throw new Error(
       `.iss ArchitecturesInstallIn64BitMode=${installIn64BitMode.join(" ")} does not include ${required} ` +
         `(required for --arch ${arch}); refusing to ship a wrong-arch installer`,
     );
   }
+}
+
+/** Tokens of a required `[Setup]` `key=value` line; a missing entry is a hard error. */
+function issArchTokens(issText: string, key: string, arch: PackageWindowsArch): string[] {
+  const tokens = issSetupTokens(issText, key);
+  if (tokens === undefined) {
+    throw new Error(`.iss has no ${key} entry; cannot verify the installer arch for --arch ${arch}`);
+  }
+  return tokens;
 }
 
 /* ------------------------------------------------------------------ */
@@ -272,18 +271,18 @@ export function findIscc(probes: IsccProbes = {}): string | undefined {
   }
   // Per-user installs live under `%LOCALAPPDATA%\Programs\`; machine-scope
   // installs live directly under the Program Files roots.
+  // One ordered candidate list, in probe order: an explicit override
+  // wins over the environment value for its root.
+  const roots: ReadonlyArray<{ root: string | undefined; segments: readonly string[] }> = [
+    { root: probes.localAppData ?? env["LOCALAPPDATA"], segments: ["Programs"] },
+    { root: probes.programFilesX86 ?? env["ProgramFiles(x86)"], segments: [] },
+    { root: probes.programFiles ?? env["ProgramFiles"], segments: [] },
+  ];
   const candidates: string[] = [];
-  const localAppData = probes.localAppData ?? env["LOCALAPPDATA"];
-  if (localAppData !== undefined && localAppData !== "") {
-    candidates.push(join(localAppData, "Programs", "Inno Setup 6", ISCC_EXE));
-  }
-  const programFilesX86 = probes.programFilesX86 ?? env["ProgramFiles(x86)"];
-  if (programFilesX86 !== undefined && programFilesX86 !== "") {
-    candidates.push(join(programFilesX86, "Inno Setup 6", ISCC_EXE));
-  }
-  const programFiles = probes.programFiles ?? env["ProgramFiles"];
-  if (programFiles !== undefined && programFiles !== "") {
-    candidates.push(join(programFiles, "Inno Setup 6", ISCC_EXE));
+  for (const { root, segments } of roots) {
+    if (root !== undefined && root !== "") {
+      candidates.push(join(root, ...segments, "Inno Setup 6", ISCC_EXE));
+    }
   }
   for (const candidate of candidates) {
     if (exists(candidate)) {

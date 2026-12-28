@@ -122,6 +122,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       INNO_SETUP_VERSION: "6.7.3"
+      # SHA-256 of the `innosetup-<version>.exe` installer (from the
+      # 6.7.3 release manifest). Mirrors INNO_SETUP_SHA256 in
+      # scripts/package-windows.ts (hint-only there); a test asserts
+      # the two stay in sync. The install step below is the authority.
+      INNO_SETUP_SHA256: "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
     strategy:
       fail-fast: false
       matrix:
@@ -186,7 +191,7 @@ jobs:
           $tag = 'is-' + ($version -replace '\.', '_')
           $asset = "innosetup-$version.exe"
           $url = "https://github.com/jrsoftware/issrc/releases/download/$tag/$asset"
-          $expectedSha256 = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          $expectedSha256 = $env:INNO_SETUP_SHA256
           $installer = Join-Path $env:RUNNER_TEMP $asset
           Invoke-WebRequest -Uri $url -OutFile $installer
           $actualSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -500,18 +505,21 @@ jobs:
           fi
           backup="$work/nsh-macos-app.arm64"
           cp "$runner" "$backup"
+          restore_arm64() {
+            cp "$backup" "$runner"
+            chmod +x "$runner"
+          }
           # Merge from the backup, not "$runner", so the original stays
           # restorable if lipo fails or overwrites its input.
           if ! lipo -create "$backup" "$x86_runner" -output "$runner"; then
-            cp "$backup" "$runner"
+            restore_arm64
             echo "lipo merge failed; restored the arm64 runner" >&2
             exit 1
           fi
           chmod +x "$runner"
           final_archs="$(lipo -archs "$runner")"
           if ! has_arch "$final_archs" arm64 || ! has_arch "$final_archs" x86_64; then
-            cp "$backup" "$runner"
-            chmod +x "$runner"
+            restore_arm64
             echo "merged NSH macOS runner is missing an arch: $final_archs; restored the arm64 runner" >&2
             exit 1
           fi
