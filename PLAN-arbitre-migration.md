@@ -73,7 +73,7 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 ### Phase 2 — prek integration
 
 - [x] [TASK-003-replace-prek-hook](./docs/PLAN-arbitre-migration-TASK-003-replace-prek-hook.md)
-- [ ] [TASK-004-add-arbitre-config](./docs/PLAN-arbitre-migration-TASK-004-add-arbitre-config.md)
+- [x] [TASK-004-add-arbitre-config](./docs/PLAN-arbitre-migration-TASK-004-add-arbitre-config.md)
 
 ### Phase 3 — CI installers
 
