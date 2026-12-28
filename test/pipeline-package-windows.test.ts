@@ -20,7 +20,7 @@ import {
 } from "../scripts/package-windows.js";
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
-const APP_NAME = "SyncDoodad";
+import { APP_NAME } from "./pipeline-fixture-identity.js";
 
 async function pathExists(path: string): Promise<boolean> {
   try {
@@ -311,9 +311,9 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
   });
 
   it("validateZipEntries requires exe, bundle.nshc and app.json", () => {
-    validateZipEntries(["SyncDoodad.exe", "nsh/bundle.nshc", "nsh/app.json"], APP_NAME);
+    validateZipEntries([`${APP_NAME}.exe`, "nsh/bundle.nshc", "nsh/app.json"], APP_NAME);
     assert.throws(
-      () => validateZipEntries(["SyncDoodad.exe", "nsh/app.json"], APP_NAME),
+      () => validateZipEntries([`${APP_NAME}.exe`, "nsh/app.json"], APP_NAME),
       /missing required entries.*nsh\/bundle\.nshc/,
     );
   });
@@ -321,17 +321,17 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
   it("validateZipEntries accepts the <Name>/ top-level folder real nsh package writes", () => {
     validateZipEntries(
       [
-        "SyncDoodad/",
-        "SyncDoodad/SyncDoodad.exe",
-        "SyncDoodad/nsh/",
-        "SyncDoodad/nsh/app.json",
-        "SyncDoodad/nsh/bundle.nshc",
-        "SyncDoodad/nsh/capabilities.json",
+        `${APP_NAME}/`,
+        `${APP_NAME}/${APP_NAME}.exe`,
+        `${APP_NAME}/nsh/`,
+        `${APP_NAME}/nsh/app.json`,
+        `${APP_NAME}/nsh/bundle.nshc`,
+        `${APP_NAME}/nsh/capabilities.json`,
       ],
       APP_NAME,
     );
     assert.throws(
-      () => validateZipEntries(["SyncDoodad/SyncDoodad.exe", "SyncDoodad/nsh/app.json"], APP_NAME),
+      () => validateZipEntries([`${APP_NAME}/${APP_NAME}.exe`, `${APP_NAME}/nsh/app.json`], APP_NAME),
       /missing required entries.*nsh\/bundle\.nshc/,
     );
   });

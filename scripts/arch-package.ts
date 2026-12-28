@@ -413,7 +413,12 @@ export function listPkgTarZst(data: Buffer): PkgTarZstEntry[] {
 export interface BuildArchPackageOptions {
   /** Base `nsh package --target linux` output dir (`-o` of the tar.gz format). */
   nshDir: string;
-  /** App display name, e.g. `Sync Doodad` (executable / top-level dir name). */
+  /**
+   * App identity from `nsh.json` `name`, e.g. `SyncDoodad`. This is the
+   * executable file name and the base output's top-level directory name;
+   * NSH strips whitespace from it, so it must not contain any (see
+   * `test/nsh-identity.test.ts`). Not a human-facing display name.
+   */
   appName: string;
   /** App id, e.g. `com.cybtachyon.syncdoodad` (install prefix + share basenames). */
   id: string;

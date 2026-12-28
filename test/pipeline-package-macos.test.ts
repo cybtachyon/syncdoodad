@@ -27,8 +27,7 @@ import {
 
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
-const APP_NAME = "SyncDoodad";
-const APP_ID = "com.cybtachyon.syncdoodad";
+import { APP_ID, APP_NAME } from "./pipeline-fixture-identity.js";
 
 async function pathExists(path: string): Promise<boolean> {
   try {

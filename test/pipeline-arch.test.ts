@@ -14,8 +14,7 @@ import {
   type BuildArchPackageOptions,
 } from "../scripts/arch-package.js";
 
-const APP_NAME = "SyncDoodad";
-const APP_ID = "com.cybtachyon.syncdoodad";
+import { APP_ID, APP_NAME } from "./pipeline-fixture-identity.js";
 
 async function writeFileAt(root: string, relativePath: string, contents: string | Buffer): Promise<void> {
   const path = join(root, ...relativePath.split("/"));
@@ -42,6 +41,9 @@ async function baseFixture(options: BaseFixtureOptions = {}): Promise<string> {
   if (options.omitAppJson !== true) await writeFileAt(appRoot, "nsh/app.json", "{}");
   const share = options.share ?? "nested";
   const shareRoot = share === "beside" ? nshDir : appRoot;
+  // `Name=Sync Doodad` is the desktop-file display name (human-facing),
+  // deliberately spaced: only file/bundle identity names must be
+  // whitespace-free (see test/nsh-identity.test.ts).
   if (share === "nested" || share === "beside") {
     await writeFileAt(shareRoot, `${APP_ID}.desktop`, "[Desktop Entry]\nName=Sync Doodad\n");
     await writeFileAt(shareRoot, `${APP_ID}.png`, Buffer.from("fake icon"));
