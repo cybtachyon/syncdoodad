@@ -83,7 +83,7 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 ### Phase 4 — Workflow remediation
 
 - [x] [TASK-010-pin-uses-and-harden-jobs](./docs/PLAN-arbitre-migration-TASK-010-pin-uses-and-harden-jobs.md)
-- [ ] [TASK-011-fix-default-findings](./docs/PLAN-arbitre-migration-TASK-011-fix-default-findings.md)
+- [x] [TASK-011-fix-default-findings](./docs/PLAN-arbitre-migration-TASK-011-fix-default-findings.md)
 
 ### Phase 5 — Review, docs & verification
 
