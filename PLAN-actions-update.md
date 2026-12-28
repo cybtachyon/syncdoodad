@@ -90,7 +90,7 @@ says otherwise).
 ### Phase 3 — Verification
 
  - [x] [TASK-006-document-pnpm-source](./docs/PLAN-actions-update-TASK-006-document-pnpm-source.md)
- - [ ] [TASK-005-validate-workflows](./docs/PLAN-actions-update-TASK-005-validate-workflows.md)
+ - [x] [TASK-005-validate-workflows](./docs/PLAN-actions-update-TASK-005-validate-workflows.md)
 
 ## Dependencies
 
