@@ -87,6 +87,6 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 
 ### Phase 5 — Review, docs & verification
 
-- [ ] [TASK-007-refactor-ci-installers](./docs/PLAN-arbitre-migration-TASK-007-refactor-ci-installers.md)
+- [x] [TASK-007-refactor-ci-installers](./docs/PLAN-arbitre-migration-TASK-007-refactor-ci-installers.md)
 - [ ] [TASK-008-update-agents-md](./docs/PLAN-arbitre-migration-TASK-008-update-agents-md.md)
 - [ ] [TASK-009-final-verification](./docs/PLAN-arbitre-migration-TASK-009-final-verification.md)
