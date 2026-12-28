@@ -84,7 +84,7 @@ says otherwise).
 ### Phase 2 — Implementation
 
   - [x] [TASK-002-update-ci-workflow](./docs/PLAN-actions-update-TASK-002-update-ci-workflow.md)
-  - [ ] [TASK-003-update-release-workflow](./docs/PLAN-actions-update-TASK-003-update-release-workflow.md)
+  - [x] [TASK-003-update-release-workflow](./docs/PLAN-actions-update-TASK-003-update-release-workflow.md)
  - [ ] [TASK-004-refactor-review-workflows](./docs/PLAN-actions-update-TASK-004-refactor-review-workflows.md)
 
 ### Phase 3 — Verification

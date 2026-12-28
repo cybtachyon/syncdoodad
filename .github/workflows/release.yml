@@ -59,7 +59,6 @@ permissions:
 # changing a pin is a one-line edit. The Inno Setup 6 pin lives on the
 # `build` job, the only job that installs it.
 env:
-  PNPM_VERSION: "12.30.1"
   NODE_VERSION: "26.15.1"
   NSH_VERSION: "0.10.1"
 
@@ -68,15 +67,13 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -93,7 +90,7 @@ jobs:
       # tool install. uv is not preinstalled on GitHub runners, so
       # set it up first.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10
 
       - name: Install prek
         shell: bash
@@ -135,18 +132,16 @@ jobs:
       # Full history + tags: package-windows.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -189,7 +184,7 @@ jobs:
         run: pnpm run tsx -- scripts/package-windows.ts --arch ${{ matrix.arch }}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: syncdoodad-windows-${{ matrix.arch }}
           path: |
@@ -222,18 +217,16 @@ jobs:
       # Full history + tags: package-linux.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -349,7 +342,7 @@ jobs:
           echo "flatpak OK: $(ls release/*.flatpak)"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: syncdoodad-linux-${{ matrix.arch }}
           # deb/RPM keep NSH's native names, so they need explicit
@@ -380,18 +373,16 @@ jobs:
       # Full history + tags: package-macos.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -450,7 +441,7 @@ jobs:
           (cd release && shasum -a 256 -c SHA256SUMS)
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: syncdoodad-macos-${{ matrix.arch }}
           path: |
@@ -467,13 +458,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: syncdoodad-*
           path: artifacts
@@ -510,7 +501,7 @@ jobs:
       # TASK-013). This action creates the public Release, so it is
       # the highest-risk `uses:` in the workflow.
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
