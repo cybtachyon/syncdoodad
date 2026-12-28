@@ -158,8 +158,8 @@ Leave a `TODO` / deferred marker rather than a fake implementation.
   typescript-eslint compatibility).
 - `mise.toml` pins node, nsh 0.10.1, pnpm, rust `stable`,
   `prek = "0.6.2"` (mise registry, `aqua:j178/prek`), `act = "0.2.99"`
-  (`aqua:nektos/act`), and `actionlint = "1.7.12"`
-  (`aqua:rhysd/actionlint`).
+  (`aqua:nektos/act`), and `arbitre = "3.2.0"` (plain mise registry
+  pin — the single source of truth for the arbitre version).
 - Rust 1.100 is on PATH in a fresh shell; in a stale shell add
   `"$env:USERPROFILE\.cargo\bin"` to `$env:Path` first.
 
@@ -177,12 +177,17 @@ prek run --all-files               # must exit 0 before committing
 `.pre-commit-config.yaml` (prek-compatible, same format as pre-commit)
 runs: `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`,
 `check-toml`, `check-json`, `mixed-line-ending` (pre-commit-hooks
-`v5.0.0`), the `actionlint-system` workflow lint (rev `v1.7.12`,
-system binary pinned via mise as `actionlint = "1.7.12"` — not the
-Go-toolchain or Docker variants — with args `-shellcheck=` /
-`-pyflakes=` disabling the optional shellcheck/pyflakes integrations
-not installed on Windows/macOS dev machines; CI installs the pinned
-actionlint before `prek run --all-files`), plus local hooks —
+`v5.0.0`), the local `arbitre` workflow lint (a repository-local
+`language: system` hook, `entry: arbitre`, not a repo hook — arbitre
+v3 ships no `.pre-commit-hooks.yaml` — using the mise-pinned
+`arbitre = "3.2.0"` system binary, with `--profile=default`; the
+same default profile is set in `.github/arbitre.yaml`. It covers
+`.github/workflows/**`, `.github/dependabot.y*ml`, and
+`**/action.y*ml`. shellcheck/pyflakes are auto-detected on `PATH`
+where present (e.g. Ubuntu runners) and only print a note when
+absent — they never fail a run, so no companion disables are set;
+CI installs the pinned arbitre before `prek run --all-files`), plus
+local hooks —
 `eslint --fix` on staged `*.ts`/`*.tsx`,
 `tsc --noEmit` whenever any TS file is touched, and
 `cargo fmt --check` + `cargo clippy -- -D warnings` when `ext/**` is
@@ -194,8 +199,8 @@ If `eslint --fix` rewrites a file, stage the fix and re-run `prek`.
 ## Local workflow validation (act)
 
 Run GitHub Actions locally with `act` (nektos/act, pinned in
-`mise.toml`); for linting workflows, use the `actionlint-system`
-prek hook above — act has no `lint` subcommand. Mise shims are
+`mise.toml`); for linting workflows, use the `arbitre` prek hook
+above — act has no `lint` subcommand. Mise shims are
 **not** on `PATH` in a fresh shell, so always invoke act via
 `mise exec --`:
 
@@ -259,11 +264,16 @@ matrix): frozen-lockfile install, `check`, `test`, `cargo test`,
 `nsh test` (both `nsh test` and `nsh test plugins/wow/settings.test.tsx`,
 unguarded), `lint`, then `prek run --all-files` — preceded by a
 `setup-uv` + `uv tool install --force prek==0.6.2` install and a
-pinned, SHA-256-verified actionlint 1.7.12 direct download (bash for
-Linux/macOS, pwsh for Windows), so the `actionlint-system` hook fails
-rather than skipping if the binary is absent. The release workflow's
-`verify` job does the same before `scripts/verify.ts --strict`, which
-runs `prek run --all-files`.
+SHA-pinned `jdx/mise-action` (v5.7.1,
+`a5ec3d509d64a7ab52a24d42140b1d69468bb72d`) install with
+`install_args: "arbitre"` and `cache: false`, so only arbitre is
+installed from the `mise.toml` pin (`mise.toml` is the single source
+of truth — no `ARBITRE_VERSION` env restatement) and the `arbitre`
+hook fails rather than skipping if the binary is absent. The release
+workflow's `verify` job does the same before
+`scripts/verify.ts --strict`, which runs `prek run --all-files`.
+Every workflow `uses:` is SHA-pinned (with the release version as a
+trailing comment), as required by arbitre's default profile.
 `.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
 verify job (`scripts/verify.ts --strict`) → Windows build jobs
 (`windows-latest` x64 + `windows-11-arm` arm64: `scripts/generate.ts`,
@@ -277,7 +287,9 @@ all six formats: tar.gz, AppImage, Flatpak, deb, RPM, Arch) →
 `scripts/package-macos.ts --arch universal` running
 `nsh package --target macos`, unsigned, archived with `ditto` to a
 single `.app` zip) → publish job only (needs all three build jobs;
-verifies and merges `SHA256SUMS`, creates the GitHub Release).
+verifies and merges `SHA256SUMS`, creates the GitHub Release with
+the runner's built-in `gh release create` — no third-party release
+action).
 Artifacts are unsigned Windows NSH native zips + Inno Setup 6
 `-setup.exe` installers, Linux six formats, and a macOS
 `SyncDoodad.app` zip (no `.nshpkg`; Apple signing/notarisation
