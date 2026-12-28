@@ -59,7 +59,7 @@ test fixtures, README install paths) and a regression guard.
 ### Phase 2 — Tests and regression guard
 
 - [x] [TASK-003-update-test-identity](./docs/PLAN-linux-name-TASK-003-update-test-identity.md)
-- [ ] [TASK-004-regression-guard-no-whitespace-name](./docs/PLAN-linux-name-TASK-004-regression-guard-no-whitespace-name.md)
+- [x] [TASK-004-regression-guard-no-whitespace-name](./docs/PLAN-linux-name-TASK-004-regression-guard-no-whitespace-name.md)
 
 ### Phase 3 — Review and verification
 
