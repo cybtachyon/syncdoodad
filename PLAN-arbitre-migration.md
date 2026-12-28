@@ -68,7 +68,7 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 ### Phase 1 — Research & pinning
 
 - [x] [TASK-001-verify-arbitre-surface](./docs/PLAN-arbitre-migration-TASK-001-verify-arbitre-surface.md)
-- [ ] [TASK-002-pin-mise](./docs/PLAN-arbitre-migration-TASK-002-pin-mise.md)
+- [x] [TASK-002-pin-mise](./docs/PLAN-arbitre-migration-TASK-002-pin-mise.md)
 
 ### Phase 2 — prek integration
 

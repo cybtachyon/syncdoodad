@@ -10,6 +10,6 @@ prek = "0.6.2"
 act = "0.2.99"
 # act 0.2.99 verified via mise-versions on 2026-12-27 as latest;
 # mise resolves it via the registry (aqua:nektos/act).
-actionlint = "1.7.12"
-# actionlint 1.7.12 verified via mise-versions on 2026-12-27 as
-# latest; mise resolves it via the registry (aqua:rhysd/actionlint).
+arbitre = "3.2.0"
+# arbitre 3.2.0 verified via mise-versions on 2026-12-27 as latest;
+# mise resolves it via the registry.
