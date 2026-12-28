@@ -54,7 +54,7 @@ test fixtures, README install paths) and a regression guard.
 ### Phase 1 — Rename the identity
 
 - [x] [TASK-001-rename-nsh-json-name](./docs/PLAN-linux-name-TASK-001-rename-nsh-json-name.md)
-- [ ] [TASK-002-update-workflow-and-readme-names](./docs/PLAN-linux-name-TASK-002-update-workflow-and-readme-names.md)
+- [x] [TASK-002-update-workflow-and-readme-names](./docs/PLAN-linux-name-TASK-002-update-workflow-and-readme-names.md)
 
 ### Phase 2 — Tests and regression guard
 

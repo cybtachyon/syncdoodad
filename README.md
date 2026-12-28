@@ -34,7 +34,7 @@ Implemented and tested:
 - **Release pipeline** — unsigned Windows NSH native zip + Inno Setup 6
   installer (x64 and arm64), six Linux formats (tar.gz, AppImage,
   Flatpak, deb, RPM, Arch) for x86_64 and aarch64, and a macOS
-  `Sync Doodad.app` zip (`--arch universal`) from `macos-latest`, with
+  `SyncDoodad.app` zip (`--arch universal`) from `macos-latest`, with
   a merged `SHA256SUMS`; see [Releasing](#releasing).
 
 Not shipped in 0.1.0 (roadmap, not features):
@@ -122,8 +122,8 @@ Every release requires Syncthing on `PATH`; it is not bundled.
 ### Windows
 
 - `syncdoodad-<version>-windows-<arch>.zip` — the native app:
-  `Sync Doodad.exe` beside its `nsh/` bundle (`bundle.nshc`,
-  `app.json`). Unzip and run `Sync Doodad.exe`.
+  `SyncDoodad.exe` beside its `nsh/` bundle (`bundle.nshc`,
+  `app.json`). Unzip and run `SyncDoodad.exe`.
 - `syncdoodad-<version>-windows-<arch>-setup.exe` — the Inno Setup 6
   installer (per-user, no admin rights). Run it to install.
 - `SHA256SUMS` — published alongside the zip/installer in the GitHub
@@ -156,9 +156,9 @@ GNOME runtime; the Arch package's `.PKGINFO` declares `gtk4` and
   ```bash
   mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
   tar -xzf syncdoodad-<version>-linux-<arch>.tar.gz -C ~/.local/opt
-  ln -sf ~/.local/opt/"Sync Doodad"/"Sync Doodad" ~/.local/bin/"Sync Doodad"
-  cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.desktop ~/.local/share/applications/
-  cp ~/.local/opt/"Sync Doodad"/com.cybtachyon.syncdoodad.png ~/.local/share/icons/hicolor/256x256/apps/
+  ln -sf ~/.local/opt/SyncDoodad/SyncDoodad ~/.local/bin/SyncDoodad
+  cp ~/.local/opt/SyncDoodad/com.cybtachyon.syncdoodad.desktop ~/.local/share/applications/
+  cp ~/.local/opt/SyncDoodad/com.cybtachyon.syncdoodad.png ~/.local/share/icons/hicolor/256x256/apps/
   ```
 
   Make sure `~/.local/bin` is on your `PATH`. The executable finds its
@@ -200,8 +200,8 @@ files (`sha256sum -c SHA256SUMS`) before installing.
 ### macOS
 
 - `syncdoodad-<version>-macos-universal.zip` — a universal (Apple
-  silicon and Intel) `Sync Doodad.app`, archived with `ditto` so the
-  `.app` is at the zip root. Unzip it and drag `Sync Doodad.app` to
+  silicon and Intel) `SyncDoodad.app`, archived with `ditto` so the
+  `.app` is at the zip root. Unzip it and drag `SyncDoodad.app` to
   `/Applications`. It runs as a menu-bar (accessory) app — no Dock
   icon.
 - The build is unsigned (no Apple Developer ID signing or
@@ -220,7 +220,7 @@ Quick Start above, not release artifacts.
 - Windows: `syncdoodad-<version>-windows-x64.zip` and
   `syncdoodad-<version>-windows-x64-setup.exe` (from `windows-latest`),
   plus the same pair for `arm64` (from `windows-11-arm`). The zip
-  contains the native `Sync Doodad.exe` beside its `nsh/` bundle; the
+  contains the native `SyncDoodad.exe` beside its `nsh/` bundle; the
   `-setup.exe` is the Inno Setup 6 installer.
 - Linux, six formats per arch — `x86_64` (from `ubuntu-24.04`) and
   `aarch64` (from `ubuntu-24.04-arm`):
@@ -231,7 +231,7 @@ Quick Start above, not release artifacts.
   `syncdoodad-<version>-1.<arch>.rpm`, and
   `syncdoodad-<version>-1-<arch>.pkg.tar.zst`.
 - macOS: `syncdoodad-<version>-macos-universal.zip` (from
-  `macos-latest`), containing `Sync Doodad.app` at the zip root.
+  `macos-latest`), containing `SyncDoodad.app` at the zip root.
 - One merged `SHA256SUMS` covering every artifact.
 - Built by `scripts/generate.ts` → `scripts/package-windows.ts`
   (`nsh package --target windows`) and `scripts/package-linux.ts`

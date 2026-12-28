@@ -45,7 +45,7 @@
       "license": "MPL-2.0",
       "developer": "Derek Reese",
       "categories": ["Utility"],
-      "archiveUrl": "https://github.com/cybtachyon/syncdoodad/releases/download/v{version}/Sync%20Doodad.tar.gz"
+      "archiveUrl": "https://github.com/cybtachyon/syncdoodad/releases/download/v{version}/syncdoodad-{version}-linux-x86_64.tar.gz"
     }
   },
   "linux": {

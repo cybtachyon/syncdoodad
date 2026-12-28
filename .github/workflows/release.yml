@@ -442,16 +442,16 @@ jobs:
           # Structural only (no GUI launch): the extracted `.app` must
           # carry the plist, the executable, and the NSH bundle.
           for required in \
-            "$tmp/Sync Doodad.app/Contents/Info.plist" \
-            "$tmp/Sync Doodad.app/Contents/MacOS/Sync Doodad" \
-            "$tmp/Sync Doodad.app/Contents/Resources/nsh/bundle.nshc"; do
+            "$tmp/SyncDoodad.app/Contents/Info.plist" \
+            "$tmp/SyncDoodad.app/Contents/MacOS/SyncDoodad" \
+            "$tmp/SyncDoodad.app/Contents/Resources/nsh/bundle.nshc"; do
             if [ ! -f "$required" ]; then
               echo "missing $required in $zip" >&2
               exit 1
             fi
           done
           echo "app bundle OK: $zip"
-          file "$tmp/Sync Doodad.app/Contents/MacOS/Sync Doodad"
+          file "$tmp/SyncDoodad.app/Contents/MacOS/SyncDoodad"
           # `shasum -a 256` (not GNU `sha256sum`) on macOS runners.
           (cd release && shasum -a 256 -c SHA256SUMS)
 
