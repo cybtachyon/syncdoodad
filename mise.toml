@@ -7,3 +7,9 @@ prek = "0.6.2"
 # prek 0.6.2 verified with `prek --version` after `uv tool install
 # prek==0.6.2`; mise resolves it via the registry (aqua:j178/prek).
 # uv/pipx remain the fallback install paths (see AGENTS.md).
+act = "0.2.99"
+# act 0.2.99 verified via mise-versions on 2026-12-27 as latest;
+# mise resolves it via the registry (aqua:nektos/act).
+actionlint = "1.7.12"
+# actionlint 1.7.12 verified via mise-versions on 2026-12-27 as
+# latest; mise resolves it via the registry (aqua:rhysd/actionlint).
