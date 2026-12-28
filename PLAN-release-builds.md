@@ -73,7 +73,7 @@ Actions API job/step table — logs are auth-gated, no `gh`/token here):
 
 ### Phase 1 — Windows Inno Setup
 
-- [ ] [TASK-001-inno-direct-download](./docs/PLAN-release-builds-TASK-001-inno-direct-download.md)
+- [x] [TASK-001-inno-direct-download](./docs/PLAN-release-builds-TASK-001-inno-direct-download.md)
 - [ ] [TASK-002-iscc-program-files-discovery](./docs/PLAN-release-builds-TASK-002-iscc-program-files-discovery.md)
 
 ### Phase 2 — macOS universal

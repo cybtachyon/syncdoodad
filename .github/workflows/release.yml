@@ -164,23 +164,60 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Inno Setup 6, pinned via INNO_SETUP_VERSION above. `nsh package` auto-compiles the
-      # `-setup.exe` when it finds ISCC.exe; package-windows.ts falls
-      # back to compiling the generated .iss with ISCC.exe itself.
+      # Inno Setup 6, pinned via INNO_SETUP_VERSION above. `nsh package`
+      # auto-compiles the `-setup.exe` when it finds ISCC.exe;
+      # package-windows.ts falls back to compiling the generated .iss
+      # with ISCC.exe itself.
+      #
+      # Direct pinned download, not the package manager: the 6.7.3
+      # manifest ships only x86 installers, so the package manager
+      # cannot install it on the ARM64 runner at all, and on x64 it
+      # picked machine scope (C:\Program Files (x86)) while the verify
+      # step only looked under %LOCALAPPDATA%. Download the upstream
+      # installer directly, verify its SHA-256 (from the 6.7.3
+      # manifest), and install per-user so the location is
+      # deterministic on both x64 and ARM64 (the x86 ISCC.exe runs
+      # under emulation on Windows 11 ARM64).
       - name: Install Inno Setup 6 (pinned)
         shell: pwsh
-        run: >-
-          winget install --exact --id JRSoftware.InnoSetup --version ${{ env.INNO_SETUP_VERSION }}
-          --accept-package-agreements --accept-source-agreements --silent
+        run: |
+          $version = $env:INNO_SETUP_VERSION
+          # Release tag form: is-6_7_3 for version 6.7.3.
+          $tag = 'is-' + ($version -replace '\.', '_')
+          $asset = "innosetup-$version.exe"
+          $url = "https://github.com/jrsoftware/issrc/releases/download/$tag/$asset"
+          $expectedSha256 = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          $installer = Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actualSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "Inno Setup 6 $version SHA-256 mismatch: expected $expectedSha256, got $actualSha256 ($url)"
+          }
+          $process = Start-Process -Wait -PassThru -FilePath $installer -ArgumentList '/SILENT', '/VERYSILENT', '/CURRENTUSER'
+          if ($process.ExitCode -ne 0) {
+            throw "Inno Setup 6 $version installer exited with code $($process.ExitCode)"
+          }
+          Remove-Item -LiteralPath $installer -Force
 
+      # Probe every install location (per-user, then machine-scope x86,
+      # then machine-scope x64) and export ISCC for
+      # package-windows.ts, instead of assuming the per-user path.
       - name: Verify ISCC.exe
         shell: pwsh
         run: |
-          $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path -LiteralPath $iscc)) {
-            throw "ISCC.exe not found at $iscc after installing Inno Setup 6 ${{ env.INNO_SETUP_VERSION }}"
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          foreach ($iscc in $candidates) {
+            if (Test-Path -LiteralPath $iscc) {
+              Write-Host "ISCC.exe: $iscc"
+              Add-Content -LiteralPath $env:GITHUB_ENV -Value "ISCC=$iscc"
+              exit 0
+            }
           }
-          Write-Host "ISCC.exe: $iscc"
+          throw "ISCC.exe not found after installing Inno Setup 6 $env:INNO_SETUP_VERSION; searched: $($candidates -join ', ')"
 
       - name: Generate release metadata
         run: pnpm run tsx -- scripts/generate.ts
