@@ -78,7 +78,7 @@ Actions API job/step table — logs are auth-gated, no `gh`/token here):
 
 ### Phase 2 — macOS universal
 
-- [ ] [TASK-003-macos-universal-runner](./docs/PLAN-release-builds-TASK-003-macos-universal-runner.md)
+- [x] [TASK-003-macos-universal-runner](./docs/PLAN-release-builds-TASK-003-macos-universal-runner.md)
 - [ ] [TASK-004-packager-executable-name-audit](./docs/PLAN-release-builds-TASK-004-packager-executable-name-audit.md)
 
 ### Phase 3 — Review and verification

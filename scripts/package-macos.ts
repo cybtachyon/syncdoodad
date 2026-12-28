@@ -47,7 +47,10 @@
  * (`sips`/`codesign`/`ditto`), `nsh` CLI 0.10.1 on PATH, git, and
  * `dist/release.json` (run `scripts/generate.ts` first). A TSX app
  * needs no Rust toolchain. The local default `--arch` is the host
- * architecture; CI uses `--arch universal`.
+ * architecture; CI uses `--arch universal`, which requires a fat
+ * (arm64 + x86_64) `runtime/macos/nsh-macos-app` runner — CI makes it
+ * universal with the `Make NSH macOS runner universal` lipo step in
+ * `release.yml`, since `setup-nsh` installs only the host-arch one.
  *
  * Run standalone: `pnpm run tsx -- scripts/package-macos.ts [--arch arm64|x86_64|universal] [--out-dir DIR] [--nsh-out DIR] [--entry ENTRY] [--sign IDENTITY] [--keep-nsh-out]`
  */

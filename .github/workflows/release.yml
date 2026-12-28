@@ -412,10 +412,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apple silicon runner; `--arch universal` builds both the
-          # arm64 and x86_64 slices with the prebuilt runtime for a TSX
-          # app (no Rust toolchain / extra Rust target needed), so no
-          # Intel runner is required.
+          # Apple silicon runner; `--arch universal` needs both the
+          # arm64 and x86_64 slices, but setup-nsh installs only the
+          # host-arch runner, so the "Make NSH macOS runner universal"
+          # step below lipo-merges the x86_64 distribution into it
+          # first. A TSX app needs no Rust toolchain or Intel runner.
           - os: macos-latest
             arch: universal
     steps:
@@ -444,6 +445,77 @@ jobs:
         uses: native-shell/setup-nsh@v1
         with:
           version: ${{ env.NSH_VERSION }}
+
+      # `nsh package --arch universal` needs an `nsh-macos-app` for both
+      # arm64 and x86_64, but `native-shell/setup-nsh` installs only the
+      # host-arch (arm64) distribution and NSH 0.10.1's runtime locate
+      # has no download path for the other arch. A fat (universal)
+      # runner passes both arch checks, so download the x86_64
+      # distribution, verify it, and `lipo`-merge the two runners in
+      # place. Idempotent: a cached fat runner is left alone.
+      - name: Make NSH macOS runner universal
+        shell: bash
+        run: |
+          set -euo pipefail
+          nsh_bin="$(command -v nsh)"
+          install_dir="$(cd "$(dirname "$nsh_bin")/.." && pwd)"
+          runner="$install_dir/runtime/macos/nsh-macos-app"
+          if [ ! -f "$runner" ]; then
+            echo "NSH macOS runner not found: $runner (nsh: $nsh_bin)" >&2
+            exit 1
+          fi
+          has_arch() {
+            case " $1 " in
+              *" $2 "*) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+          archs="$(lipo -archs "$runner")"
+          if has_arch "$archs" arm64 && has_arch "$archs" x86_64; then
+            echo "NSH macOS runner is already universal: $archs"
+            exit 0
+          fi
+          if [ "$archs" != "arm64" ]; then
+            echo "expected an arm64-only NSH macOS runner, found: $archs" >&2
+            exit 1
+          fi
+          work="$(mktemp -d "$RUNNER_TEMP/nsh-macos-x86_64.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          base_url="https://github.com/longbridge/nsh/releases/download/v${NSH_VERSION}"
+          curl -fsSL --retry 3 -o "$work/nsh-macos-x86_64.tar.gz" \
+            "$base_url/nsh-macos-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$work/nsh-macos-x86_64.tar.gz.sha256" \
+            "$base_url/nsh-macos-x86_64.tar.gz.sha256"
+          (cd "$work" && shasum -a 256 -c nsh-macos-x86_64.tar.gz.sha256)
+          tar -xzf "$work/nsh-macos-x86_64.tar.gz" -C "$work" nsh/runtime/macos/nsh-macos-app
+          x86_runner="$work/nsh/runtime/macos/nsh-macos-app"
+          if [ ! -f "$x86_runner" ]; then
+            echo "extracted x86_64 runner not found: $x86_runner" >&2
+            exit 1
+          fi
+          x86_archs="$(lipo -archs "$x86_runner")"
+          if [ "$x86_archs" != "x86_64" ]; then
+            echo "expected an x86_64-only runner from the x86_64 distribution, found: $x86_archs" >&2
+            exit 1
+          fi
+          backup="$work/nsh-macos-app.arm64"
+          cp "$runner" "$backup"
+          # Merge from the backup, not "$runner", so the original stays
+          # restorable if lipo fails or overwrites its input.
+          if ! lipo -create "$backup" "$x86_runner" -output "$runner"; then
+            cp "$backup" "$runner"
+            echo "lipo merge failed; restored the arm64 runner" >&2
+            exit 1
+          fi
+          chmod +x "$runner"
+          final_archs="$(lipo -archs "$runner")"
+          if ! has_arch "$final_archs" arm64 || ! has_arch "$final_archs" x86_64; then
+            cp "$backup" "$runner"
+            chmod +x "$runner"
+            echo "merged NSH macOS runner is missing an arch: $final_archs; restored the arm64 runner" >&2
+            exit 1
+          fi
+          echo "NSH macOS runner is now universal: $final_archs"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
