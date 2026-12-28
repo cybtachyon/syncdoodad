@@ -84,7 +84,7 @@ Actions API job/step table — logs are auth-gated, no `gh`/token here):
 ### Phase 3 — Review and verification
 
 - [x] [TASK-005-refactor-review](./docs/PLAN-release-builds-TASK-005-refactor-review.md)
-- [ ] [TASK-006-verify-and-release-steps](./docs/PLAN-release-builds-TASK-006-verify-and-release-steps.md)
+- [x] [TASK-006-verify-and-release-steps](./docs/PLAN-release-builds-TASK-006-verify-and-release-steps.md)
 
 ## Task dependencies
 
