@@ -70,8 +70,15 @@ export const DEFAULT_NSH_OUT = ".nsh/out";
 export const ISCC_EXE = "ISCC.exe";
 /** Inno Setup 6 release pinned for the install hint (see PLAN decisions). */
 export const INNO_SETUP_VERSION = "6.7.3";
-/** winget package id for Inno Setup 6. */
-export const INNO_SETUP_WINGET_ID = "JRSoftware.InnoSetup";
+/** GitHub release tag for the pinned Inno Setup 6 installer (`is-6_7_3`). */
+export const INNO_SETUP_RELEASE_TAG = `is-${INNO_SETUP_VERSION.replaceAll(".", "_")}`;
+/** SHA-256 of the pinned `innosetup-<version>.exe` upstream installer. */
+export const INNO_SETUP_SHA256 =
+  "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732";
+/** Direct download URL of the pinned upstream Inno Setup 6 installer. */
+export const INNO_SETUP_DOWNLOAD_URL =
+  `https://github.com/jrsoftware/issrc/releases/download/${INNO_SETUP_RELEASE_TAG}/` +
+  `innosetup-${INNO_SETUP_VERSION}.exe`;
 
 /* ------------------------------------------------------------------ */
 /* Argument / platform helpers                                         */
@@ -287,7 +294,8 @@ export function findIscc(probes: IsccProbes = {}): string | undefined {
 }
 
 const ISCC_INSTALL_HINT =
-  `winget install --exact --id ${INNO_SETUP_WINGET_ID} --version ${INNO_SETUP_VERSION}`;
+  `download ${INNO_SETUP_DOWNLOAD_URL} (verify SHA-256 ${INNO_SETUP_SHA256}) ` +
+  `and run it with /SILENT /VERYSILENT /CURRENTUSER`;
 
 /** `IsccProbes` for {@link findIscc} assembled from a `PackageWindowsDeps`. */
 function isccProbesFromDeps(deps: PackageWindowsDeps): IsccProbes {

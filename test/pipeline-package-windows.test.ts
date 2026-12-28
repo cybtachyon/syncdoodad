@@ -572,7 +572,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     assert.equal(result.build, 10019);
   });
 
-  it("fails naming JRSoftware.InnoSetup 6.7.3 when no ISCC.exe exists anywhere", async () => {
+  it("fails naming the direct Inno Setup 6.7.3 download when no ISCC.exe exists anywhere", async () => {
     const root = await fixtureRoot();
     const runner = fakeRunner({ withSetup: false });
     await assert.rejects(
@@ -586,8 +586,16 @@ describe("packageWindows (fake nsh / ISCC)", () => {
         assert.match(error.message, /%LOCALAPPDATA%\\Programs\\Inno Setup 6/);
         assert.match(error.message, /%ProgramFiles\(x86\)%\\Inno Setup 6/);
         assert.match(error.message, /%ProgramFiles%\\Inno Setup 6/);
-        assert.match(error.message, /JRSoftware\.InnoSetup/);
-        assert.match(error.message, /6\.7\.3/);
+        assert.match(
+          error.message,
+          /https:\/\/github\.com\/jrsoftware\/issrc\/releases\/download\/is-6_7_3\/innosetup-6\.7\.3\.exe/,
+        );
+        assert.match(
+          error.message,
+          /9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732/,
+        );
+        assert.match(error.message, /\/SILENT \/VERYSILENT \/CURRENTUSER/);
+        assert.doesNotMatch(error.message, /winget/i);
         return true;
       },
     );

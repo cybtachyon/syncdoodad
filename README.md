@@ -260,10 +260,15 @@ Only a maintainer pushes a release tag.
 - Windows, with `pnpm install` done.
 - NSH 0.10.1 (pinned in `mise.toml`; CI installs it via
   `native-shell/setup-nsh@v1`).
-- Inno Setup 6, pinned to 6.7.3:
+- Inno Setup 6, pinned to 6.7.3 (direct download from the
+  `jrsoftware/issrc` `is-6_7_3` release):
 
   ```powershell
-  winget install --exact --id JRSoftware.InnoSetup --version 6.7.3
+  $installer = "$env:TEMP\innosetup-6.7.3.exe"
+  Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe" -OutFile $installer
+  (Get-FileHash $installer -Algorithm SHA256).Hash
+  # must be 9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732
+  Start-Process $installer -ArgumentList '/SILENT', '/VERYSILENT', '/CURRENTUSER' -Wait
   ```
 
 - A Windows runner for the dry run below; in CI the build jobs run on
