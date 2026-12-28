@@ -89,4 +89,4 @@ tracked `actionlint`/`rhysd`/`ACTIONLINT` references may remain.
 
 - [x] [TASK-007-refactor-ci-installers](./docs/PLAN-arbitre-migration-TASK-007-refactor-ci-installers.md)
 - [x] [TASK-008-update-agents-md](./docs/PLAN-arbitre-migration-TASK-008-update-agents-md.md)
-- [ ] [TASK-009-final-verification](./docs/PLAN-arbitre-migration-TASK-009-final-verification.md)
+- [x] [TASK-009-final-verification](./docs/PLAN-arbitre-migration-TASK-009-final-verification.md)
