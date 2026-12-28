@@ -27,7 +27,7 @@ closing the window must not kill syncing. It is MPL-2.0 licensed
 Syncthing-compatible. Release artifacts are unsigned NSH native
 packages (combinatorial versioning — see CI/release flow): Windows
 zips and Inno Setup 6 installers (x64/arm64), six Linux formats
-(x86_64/aarch64), and a macOS `Sync Doodad.app` zip
+(x86_64/aarch64), and a macOS `SyncDoodad.app` zip
 (`--arch universal`). Ed25519 `.nshpkg` signing and Apple Developer
 ID signing/notarisation are deferred until maintainer credentials
 exist.
@@ -237,7 +237,7 @@ single `.app` zip) → publish job only (needs all three build jobs;
 verifies and merges `SHA256SUMS`, creates the GitHub Release).
 Artifacts are unsigned Windows NSH native zips + Inno Setup 6
 `-setup.exe` installers, Linux six formats, and a macOS
-`Sync Doodad.app` zip (no `.nshpkg`; Apple signing/notarisation
+`SyncDoodad.app` zip (no `.nshpkg`; Apple signing/notarisation
 deferred). `nsh.json` `"icon": "assets/icon.png"` supplies the
 macOS `AppIcon.icns`, the Linux `<id>.png`, and the Windows exe
 icon; `macos.activationPolicy` is `"accessory"` (menu-bar app, no

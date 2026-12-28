@@ -27,7 +27,7 @@ import {
 
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
-const APP_NAME = "Sync Doodad";
+const APP_NAME = "SyncDoodad";
 const APP_ID = "com.cybtachyon.syncdoodad";
 
 async function pathExists(path: string): Promise<boolean> {
@@ -325,7 +325,7 @@ describe("expectedAppEntries / validateAppEntries", () => {
   it("rejects missing entries, naming each one", () => {
     assert.throws(
       () => validateAppEntries([`${APP_NAME}.app/Contents/Info.plist`], APP_NAME, true),
-      /missing required entries.*Contents\/MacOS\/Sync Doodad.*bundle\.nshc.*AppIcon\.icns/s,
+      /missing required entries.*Contents\/MacOS\/SyncDoodad.*bundle\.nshc.*AppIcon\.icns/s,
     );
     assert.throws(() => validateAppEntries([], APP_NAME, false), /missing required entries.*Info\.plist/);
   });
@@ -531,7 +531,7 @@ describe("packageMacos (fake nsh / ditto)", () => {
     {
       label: "missing Contents/MacOS/<Name>",
       fake: { omitExecutable: true },
-      pattern: /missing required entries.*Contents\/MacOS\/Sync Doodad/,
+      pattern: /missing required entries.*Contents\/MacOS\/SyncDoodad/,
     },
     {
       label: "missing Info.plist",

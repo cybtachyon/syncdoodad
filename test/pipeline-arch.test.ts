@@ -14,7 +14,7 @@ import {
   type BuildArchPackageOptions,
 } from "../scripts/arch-package.js";
 
-const APP_NAME = "Sync Doodad";
+const APP_NAME = "SyncDoodad";
 const APP_ID = "com.cybtachyon.syncdoodad";
 
 async function writeFileAt(root: string, relativePath: string, contents: string | Buffer): Promise<void> {

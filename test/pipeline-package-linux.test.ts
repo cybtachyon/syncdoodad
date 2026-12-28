@@ -27,7 +27,7 @@ import {
 } from "../scripts/package-linux.js";
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
-const APP_NAME = "Sync Doodad";
+const APP_NAME = "SyncDoodad";
 const APP_ID = "com.cybtachyon.syncdoodad";
 
 async function pathExists(path: string): Promise<boolean> {
@@ -277,7 +277,7 @@ describe("naming helpers", () => {
   });
 
   it("findSingleArtifactByExtension picks one, case-insensitively, and rejects zero/two", () => {
-    assert.equal(findSingleArtifactByExtension(["a.txt", "sub/Sync Doodad.DEB"], ".deb", "deb"), "sub/Sync Doodad.DEB");
+    assert.equal(findSingleArtifactByExtension(["a.txt", "sub/SyncDoodad.DEB"], ".deb", "deb"), "sub/SyncDoodad.DEB");
     assert.throws(() => findSingleArtifactByExtension(["a.txt"], ".deb", "deb"), /expected exactly one \*\.deb file, found none/);
     assert.throws(
       () => findSingleArtifactByExtension(["a.deb", "b.deb"], ".deb", "deb"),

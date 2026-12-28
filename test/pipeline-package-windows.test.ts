@@ -20,7 +20,7 @@ import {
 } from "../scripts/package-windows.js";
 import { sha256Hex } from "../scripts/syncthing-fetch.js";
 
-const APP_NAME = "Sync Doodad";
+const APP_NAME = "SyncDoodad";
 
 async function pathExists(path: string): Promise<boolean> {
   try {
@@ -311,9 +311,9 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
   });
 
   it("validateZipEntries requires exe, bundle.nshc and app.json", () => {
-    validateZipEntries(["Sync Doodad.exe", "nsh/bundle.nshc", "nsh/app.json"], APP_NAME);
+    validateZipEntries(["SyncDoodad.exe", "nsh/bundle.nshc", "nsh/app.json"], APP_NAME);
     assert.throws(
-      () => validateZipEntries(["Sync Doodad.exe", "nsh/app.json"], APP_NAME),
+      () => validateZipEntries(["SyncDoodad.exe", "nsh/app.json"], APP_NAME),
       /missing required entries.*nsh\/bundle\.nshc/,
     );
   });
@@ -321,17 +321,17 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
   it("validateZipEntries accepts the <Name>/ top-level folder real nsh package writes", () => {
     validateZipEntries(
       [
-        "Sync Doodad/",
-        "Sync Doodad/Sync Doodad.exe",
-        "Sync Doodad/nsh/",
-        "Sync Doodad/nsh/app.json",
-        "Sync Doodad/nsh/bundle.nshc",
-        "Sync Doodad/nsh/capabilities.json",
+        "SyncDoodad/",
+        "SyncDoodad/SyncDoodad.exe",
+        "SyncDoodad/nsh/",
+        "SyncDoodad/nsh/app.json",
+        "SyncDoodad/nsh/bundle.nshc",
+        "SyncDoodad/nsh/capabilities.json",
       ],
       APP_NAME,
     );
     assert.throws(
-      () => validateZipEntries(["Sync Doodad/Sync Doodad.exe", "Sync Doodad/nsh/app.json"], APP_NAME),
+      () => validateZipEntries(["SyncDoodad/SyncDoodad.exe", "SyncDoodad/nsh/app.json"], APP_NAME),
       /missing required entries.*nsh\/bundle\.nshc/,
     );
   });
@@ -360,7 +360,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     assert.equal(result.installerSource, "nsh");
     assert.deepEqual(
       [...result.entryNames].sort(),
-      ["Sync Doodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
+      ["SyncDoodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
     );
 
     const zipPath = join(root, "release", "syncdoodad-0.1.19-windows-x64.zip");
@@ -370,7 +370,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     assert.equal(await readFile(setupPath, "utf8"), "fake installer (nsh)");
     assert.deepEqual(
       zipEntryNames(await readFile(zipPath)).sort(),
-      ["Sync Doodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
+      ["SyncDoodad.exe", "nsh/app.json", "nsh/bundle.nshc"].sort(),
     );
 
     const sums = await readFile(result.sha256sumsPath, "utf8");
@@ -478,7 +478,7 @@ describe("packageWindows (fake nsh / ISCC)", () => {
     const runner = fakeRunner({
       withSetup: true,
       zipEntries: [
-        { name: "Sync Doodad.exe", data: Buffer.from("fake exe") },
+        { name: "SyncDoodad.exe", data: Buffer.from("fake exe") },
         { name: "nsh/app.json", data: Buffer.from("{}") },
       ],
     });
