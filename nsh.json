@@ -55,7 +55,7 @@
         "--socket=wayland",
         "--socket=fallback-x11",
         "--device=dri",
-        "--network",
+        "--share=network",
         "--talk-name=org.kde.StatusNotifierWatcher"
       ]
     }
