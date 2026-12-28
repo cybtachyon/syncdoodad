@@ -50,7 +50,7 @@ Phase 3 — CI enforcement (Q3 = enforce)
 
 Phase 4 — Documentation
 
-- [ ] [TASK-006-agents-act-docs](./docs/PLAN-act-prek-TASK-006-agents-act-docs.md)
+- [x] [TASK-006-agents-act-docs](./docs/PLAN-act-prek-TASK-006-agents-act-docs.md)
 
 Phase 5 — Refactor and verification
 

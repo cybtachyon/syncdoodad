@@ -156,8 +156,10 @@ Leave a `TODO` / deferred marker rather than a fake implementation.
   Node `>=22` (mise pins node 26.15.1), TypeScript **5.9.3 pinned**
   (typescript-eslint 8.77.0 cap — do not bump TS without checking
   typescript-eslint compatibility).
-- `mise.toml` pins node, nsh 0.10.1, pnpm, rust `stable`, and
-  `prek = "0.6.2"` (mise registry, `aqua:j178/prek`).
+- `mise.toml` pins node, nsh 0.10.1, pnpm, rust `stable`,
+  `prek = "0.6.2"` (mise registry, `aqua:j178/prek`), `act = "0.2.99"`
+  (`aqua:nektos/act`), and `actionlint = "1.7.12"`
+  (`aqua:rhysd/actionlint`).
 - Rust 1.100 is on PATH in a fresh shell; in a stale shell add
   `"$env:USERPROFILE\.cargo\bin"` to `$env:Path` first.
 
@@ -175,13 +177,48 @@ prek run --all-files               # must exit 0 before committing
 `.pre-commit-config.yaml` (prek-compatible, same format as pre-commit)
 runs: `trailing-whitespace`, `end-of-file-fixer`, `check-yaml`,
 `check-toml`, `check-json`, `mixed-line-ending` (pre-commit-hooks
-`v5.0.0`), plus local hooks — `eslint --fix` on staged `*.ts`/`*.tsx`,
+`v5.0.0`), the `actionlint-system` workflow lint (rev `v1.7.12`,
+system binary pinned via mise as `actionlint = "1.7.12"` — not the
+Go-toolchain or Docker variants — with args `-shellcheck=` /
+`-pyflakes=` disabling the optional shellcheck/pyflakes integrations
+not installed on Windows/macOS dev machines; CI installs the pinned
+actionlint before `prek run --all-files`), plus local hooks —
+`eslint --fix` on staged `*.ts`/`*.tsx`,
 `tsc --noEmit` whenever any TS file is touched, and
 `cargo fmt --check` + `cargo clippy -- -D warnings` when `ext/**` is
 staged (via `scripts/prek-cargo.ts`: warns and skips locally if cargo
 is absent, fails under `CI`/`PREK_CARGO_REQUIRED=1`; no-op until
 `ext/Cargo.toml` exists). Hooks are idempotent and need no network.
 If `eslint --fix` rewrites a file, stage the fix and re-run `prek`.
+
+## Local workflow validation (act)
+
+Run GitHub Actions locally with `act` (nektos/act, pinned in
+`mise.toml`); for linting workflows, use the `actionlint-system`
+prek hook above — act has no `lint` subcommand. Mise shims are
+**not** on `PATH` in a fresh shell, so always invoke act via
+`mise exec --`:
+
+```powershell
+mise install
+mise exec -- act --version   # 0.2.99
+mise exec -- act --list      # or: mise exec -- act -n -l (dry-run listing)
+# Requires a running Docker daemon — verified only up to the Docker
+# boundary on this dev machine (daemon down, 2026-12-27):
+mise exec -- act push -W .github/workflows/ci.yml --matrix os:ubuntu-latest
+```
+
+- The committed `.actrc` maps only `ubuntu-latest`,
+  `ubuntu-24.04`, and `ubuntu-24.04-arm` to `catthehacker/ubuntu`
+  Docker images (`act-latest` / `act-24.04`), replacing act's
+  built-in defaults (stale micro `node:16` images). There are no
+  `windows-`/`macos-` mappings: act can only containerise
+  `ubuntu-*` labels, so Windows/macOS legs cannot run locally in
+  Docker and must be validated on GitHub/self-hosted runners.
+- Verified locally: `mise exec -- act --list` and `mise exec -- act -n -l`
+  exit 0 (with a "no valid docker connection" warning). No workflow
+  has actually run via act on this dev machine — do not claim one
+  did until a run completes against a running Docker daemon.
 
 ## Testing
 
