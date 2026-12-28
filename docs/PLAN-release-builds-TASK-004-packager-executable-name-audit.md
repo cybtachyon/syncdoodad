@@ -24,6 +24,17 @@ bundle path that NSH will never emit. Depends on TASK-001..TASK-003.
   the Linux/macOS workflow smoke checks all derive from
   `readAppIdentity` / `readAppName` with the renamed identity.
 - Record the grep result in the commit message.
+- Fix stale winget references found by TASK-001/TASK-002: the
+  `ISCC_INSTALL_HINT` in `scripts/package-windows.ts` and the manual
+  Inno install line in `README.md` (~line 263) still say
+  `winget install --exact --id JRSoftware.InnoSetup --version 6.7.3`.
+  Replace both with the direct-download instruction used by CI:
+  download `innosetup-6.7.3.exe` from the jrsoftware GitHub release
+  (`is-6_7_3` tag) and run it with `/SILENT /VERYSILENT /CURRENTUSER`,
+  verifying the SHA-256
+  `9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732`.
+  Keep the hint text short and actionable (it appears in the
+  `resolveIsccPath` error).
 
 ## Definition of Done
 
