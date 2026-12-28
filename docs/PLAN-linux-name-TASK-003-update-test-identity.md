@@ -27,6 +27,12 @@ In `test/pipeline-package-linux.test.ts`, `test/pipeline-arch.test.ts`,
 No production code changes. If a test hard-codes a spaced name in a
 place not covered by `APP_NAME`, fix it and note it.
 
+Also fix `AGENTS.md` (found by TASK-002): lines describing the macOS
+artifact as a `Sync Doodad.app` zip are file names, not prose — update
+them to `SyncDoodad.app`. Leave the `AGENTS.md` heading/prose
+`Sync Doodad` mentions alone, and leave `CHANGELOG.md` historical
+entries alone.
+
 ## Definition of Done
 
 - `grep -rn 'Sync Doodad' test/pipeline-*.test.ts` shows only
