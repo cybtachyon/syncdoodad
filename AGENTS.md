@@ -257,7 +257,13 @@ run in CI where `native-shell/setup-nsh` installs the CLI.
 `.github/workflows/ci.yml` (push/PR to `main`, windows/ubuntu/macos
 matrix): frozen-lockfile install, `check`, `test`, `cargo test`,
 `nsh test` (both `nsh test` and `nsh test plugins/wow/settings.test.tsx`,
-unguarded), `lint`, `prek run --all-files` (prek installed via pip/uv).
+unguarded), `lint`, then `prek run --all-files` — preceded by a
+`setup-uv` + `uv tool install --force prek==0.6.2` install and a
+pinned, SHA-256-verified actionlint 1.7.12 direct download (bash for
+Linux/macOS, pwsh for Windows), so the `actionlint-system` hook fails
+rather than skipping if the binary is absent. The release workflow's
+`verify` job does the same before `scripts/verify.ts --strict`, which
+runs `prek run --all-files`.
 `.github/workflows/release.yml` (push of `v*` tags or manual dispatch):
 verify job (`scripts/verify.ts --strict`) → Windows build jobs
 (`windows-latest` x64 + `windows-11-arm` arm64: `scripts/generate.ts`,

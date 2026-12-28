@@ -18,6 +18,15 @@ on:
 permissions:
   contents: read
 
+# Toolchain pins stated once here (referenced as ${{ env.* }} / $ENV below);
+# changing a pin is a one-line edit. These mirror mise.toml (the local
+# source of truth); CI does not use mise, so the pins must be restated
+# here -- a prek/actionlint bump still touches mise.toml, this file,
+# release.yml, .pre-commit-config.yaml (actionlint `rev`) and AGENTS.md.
+env:
+  PREK_VERSION: "0.6.2"
+  ACTIONLINT_VERSION: "1.7.12"
+
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -80,10 +89,10 @@ jobs:
       - name: Lint
         run: pnpm run lint
 
-      # prek 0.6.2 (pinned in mise.toml), installed via uv's isolated
-      # tool install. uv is not preinstalled on GitHub runners, so
-      # set it up first; the bin dir is appended to GITHUB_PATH for
-      # the `prek run` step below.
+      # prek (pinned in mise.toml; version via env.PREK_VERSION),
+      # installed via uv's isolated tool install. uv is not preinstalled
+      # on GitHub runners, so set it up first; the bin dir is appended to
+      # GITHUB_PATH for the `prek run` step below.
       # Pinned to the exact patch tag: astral-sh/setup-uv publishes no
       # floating major tag for v8+ (only v10.4.2, v10.4.1, ...), so
       # `@v10` does not resolve. Bump this patch pin when v10.x moves.
@@ -94,14 +103,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          uv tool install --force "prek==0.6.2"
+          uv tool install --force "prek==$PREK_VERSION"
           bin_dir="$(uv tool dir --bin)"
           echo "$bin_dir" >> "$GITHUB_PATH"
           export PATH="$bin_dir:$PATH"
           prek --version
 
-      # actionlint 1.7.12 (pinned in mise.toml and
-      # .pre-commit-config.yaml), installed before `prek run` so the
+      # actionlint (pinned in mise.toml and .pre-commit-config.yaml;
+      # version via env.ACTIONLINT_VERSION), installed before `prek run` so the
       # actionlint-system hook fails rather than silently skipping when
       # the binary is absent. Direct pinned download with SHA-256
       # verification, mirroring the Inno Setup / appimagetool steps in
@@ -111,12 +120,12 @@ jobs:
       # scripts/download-actionlint.bash is bash-only, so Windows gets
       # the pwsh equivalent below. act is local-only and is NOT
       # installed in CI.
-      - name: Install actionlint (pinned 1.7.12)
+      - name: Install actionlint (pinned ${{ env.ACTIONLINT_VERSION }})
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          version="1.7.12"
+          version="${ACTIONLINT_VERSION}"
           case "$RUNNER_OS-$RUNNER_ARCH" in
             Linux-X64)
               asset_os="linux"; arch="amd64"
@@ -159,11 +168,11 @@ jobs:
           echo "$install_dir" >> "$GITHUB_PATH"
           "$install_dir/actionlint" --version
 
-      - name: Install actionlint (pinned 1.7.12)
+      - name: Install actionlint (pinned ${{ env.ACTIONLINT_VERSION }})
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $version = '1.7.12'
+          $version = $env:ACTIONLINT_VERSION
           switch ($env:PROCESSOR_ARCHITECTURE) {
             'AMD64' { $arch = 'amd64'; $expectedSha256 = '6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9' }
             'ARM64' { $arch = 'arm64'; $expectedSha256 = 'cadcf7ea4efe3a68728893813643cebe1185e5b1d4be5b96245f65c9a4d5ea41' }

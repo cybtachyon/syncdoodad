@@ -54,7 +54,7 @@ Phase 4 — Documentation
 
 Phase 5 — Refactor and verification
 
-- [ ] [TASK-007-refactor-review](./docs/PLAN-act-prek-TASK-007-refactor-review.md)
+- [x] [TASK-007-refactor-review](./docs/PLAN-act-prek-TASK-007-refactor-review.md)
 - [ ] [TASK-008-verify-act-prek](./docs/PLAN-act-prek-TASK-008-verify-act-prek.md)
 
 ## Dependencies
