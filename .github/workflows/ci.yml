@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 # Toolchain pins stated once here (referenced as ${{ env.* }} / $ENV below);
 # changing a pin is a one-line edit. These mirror mise.toml (the local
 # source of truth); CI restates only the pins mise-action does not
@@ -32,36 +36,37 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Version taken from `packageManager` in package.json
       # (pnpm 12.30.1, matching mise.toml); pnpm/action-setup@v6
       # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       # Node version from mise.toml (node 26.15.1). pnpm/action-setup
       # runs first so `cache: pnpm` can locate the pnpm executable.
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26.15.1"
           cache: pnpm
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       # NSH 0.10.1, matching mise.toml. `version` accepts an exact
       # release tag; `nsh --version` must report 0.10.1.
-      # Policy note: pin to a full commit SHA in production if the
-      # org's supply-chain policy requires it (major tag per TASK-013).
       - name: Set up NSH
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
         with:
           version: "0.10.1"
 
@@ -108,7 +113,7 @@ jobs:
       # floating major tag for v8+ (only v10.4.2, v10.4.1, ...), so
       # `@v10` does not resolve. Bump this patch pin when v10.x moves.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install prek
         shell: bash

@@ -55,6 +55,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 # Toolchain pins stated once here (referenced as ${{ env.* }} below);
 # changing a pin is a one-line edit. The Inno Setup 6 pin lives on the
 # `build` job, the only job that installs it.
@@ -67,26 +71,29 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Version taken from `packageManager` in package.json
       # (pnpm@12.30.1, matching mise.toml); pnpm/action-setup@v6
       # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Set up NSH
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
         with:
           version: ${{ env.NSH_VERSION }}
 
@@ -97,7 +104,7 @@ jobs:
       # floating major tag for v8+ (only v10.4.2, v10.4.1, ...), so
       # `@v10` does not resolve. Bump this patch pin when v10.x moves.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install prek
         shell: bash
@@ -133,6 +140,7 @@ jobs:
     name: build (windows-${{ matrix.arch }})
     needs: verify
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       INNO_SETUP_VERSION: "6.7.3"
       # SHA-256 of the `innosetup-<version>.exe` installer (from the
@@ -156,26 +164,27 @@ jobs:
       # Full history + tags: package-windows.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Version taken from `packageManager` in package.json
       # (pnpm@12.30.1, matching mise.toml); pnpm/action-setup@v6
       # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
       - name: Set up NSH
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
         with:
           version: ${{ env.NSH_VERSION }}
 
@@ -248,7 +257,7 @@ jobs:
         run: pnpm run tsx -- scripts/package-windows.ts --arch ${{ matrix.arch }}
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: syncdoodad-windows-${{ matrix.arch }}
           path: |
@@ -262,6 +271,7 @@ jobs:
     name: build-linux (linux-${{ matrix.arch }})
     needs: verify
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       # Pinned appimagetool release (latest versioned release, verified
       # 2026-12-27 via the GitHub API for AppImage/appimagetool; the
@@ -281,26 +291,27 @@ jobs:
       # Full history + tags: package-linux.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Version taken from `packageManager` in package.json
       # (pnpm@12.30.1, matching mise.toml); pnpm/action-setup@v6
       # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
       - name: Set up NSH
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
         with:
           version: ${{ env.NSH_VERSION }}
 
@@ -409,7 +420,7 @@ jobs:
           echo "flatpak OK: $(ls release/*.flatpak)"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: syncdoodad-linux-${{ matrix.arch }}
           # deb/RPM keep NSH's native names, so they need explicit
@@ -426,6 +437,7 @@ jobs:
     name: build-macos (macos-${{ matrix.arch }})
     needs: verify
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -441,26 +453,27 @@ jobs:
       # Full history + tags: package-macos.ts derives the patch from
       # `git rev-list --count HEAD` and generate.ts resolves the release
       # tag via `git describe` (version comes from package.json).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Version taken from `packageManager` in package.json
       # (pnpm@12.30.1, matching mise.toml); pnpm/action-setup@v6
       # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       # NSH version pinned in the workflow env above (matching mise.toml / ci.yml).
       - name: Set up NSH
-        uses: native-shell/setup-nsh@v1
+        uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1
         with:
           version: ${{ env.NSH_VERSION }}
 
@@ -586,7 +599,7 @@ jobs:
           (cd release && shasum -a 256 -c SHA256SUMS)
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: syncdoodad-macos-${{ matrix.arch }}
           path: |
@@ -599,17 +612,19 @@ jobs:
     name: publish
     needs: [build, build-linux, build-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Only this job writes to the repository (creates the Release).
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: syncdoodad-*
           path: artifacts
@@ -641,12 +656,10 @@ jobs:
           LC_ALL=C sort -o SHA256SUMS SHA256SUMS
           (cd release && sha256sum -c ../SHA256SUMS)
 
-      # Policy note: pin to a full commit SHA in production if the
-      # org's supply-chain policy requires it (major tag per
-      # TASK-013). This action creates the public Release, so it is
-      # the highest-risk `uses:` in the workflow.
+      # This action creates the public Release, so it is the
+      # highest-risk `uses:` in the workflow.
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
