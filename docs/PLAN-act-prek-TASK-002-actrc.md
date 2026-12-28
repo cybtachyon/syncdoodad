@@ -22,13 +22,13 @@ invocation directory (one argument per line, no comments).
 
 ## Definition of Done
 
-- [ ] `.actrc` exists at the repo root, one argument per line, no
+- [x] `.actrc` exists at the repo root, one argument per line, no
       comments, containing only verified flags.
-- [ ] `act --list` (or `act -n -l`) from the repo root loads the
+- [x] `act --list` (or `act -n -l`) from the repo root loads the
       config without error (if Docker is unavailable, record that the
       load was verified only up to the Docker boundary and do not
       claim a run).
-- [ ] `.actrc` is committed.
+- [x] `.actrc` is committed.
 
 ## Dependencies
 

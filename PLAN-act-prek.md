@@ -37,7 +37,7 @@ usage in `AGENTS.md`.
 Phase 1 — Tooling pin and act config
 
 - [x] [TASK-001-pin-act-mise](./docs/PLAN-act-prek-TASK-001-pin-act-mise.md)
-- [ ] [TASK-002-actrc](./docs/PLAN-act-prek-TASK-002-actrc.md)
+- [x] [TASK-002-actrc](./docs/PLAN-act-prek-TASK-002-actrc.md)
 
 Phase 2 — Prek workflow lint (actionlint)
 
