@@ -27,19 +27,18 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # Version pinned to match `packageManager` in package.json and
-      # mise.toml (pnpm 12.30.1).
+      # Version taken from `packageManager` in package.json
+      # (pnpm 12.30.1, matching mise.toml); pnpm/action-setup@v6
+      # reads it when no `version:` input is given.
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12.30.1
+        uses: pnpm/action-setup@v6
 
       # Node version from mise.toml (node 26.15.1). pnpm/action-setup
       # runs first so `cache: pnpm` can locate the pnpm executable.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26.15.1"
           cache: pnpm
@@ -86,7 +85,7 @@ jobs:
       # set it up first; the bin dir is appended to GITHUB_PATH for
       # the `prek run` step below.
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10
 
       - name: Install prek
         shell: bash
