@@ -42,7 +42,7 @@ Phase 1 — Tooling pin and act config
 Phase 2 — Prek workflow lint (actionlint)
 
 - [x] [TASK-003-actionlint-verify](./docs/PLAN-act-prek-TASK-003-actionlint-verify.md)
-- [ ] [TASK-004-wire-prek-hook](./docs/PLAN-act-prek-TASK-004-wire-prek-hook.md)
+- [x] [TASK-004-wire-prek-hook](./docs/PLAN-act-prek-TASK-004-wire-prek-hook.md)
 
 Phase 3 — CI enforcement (Q3 = enforce)
 

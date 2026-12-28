@@ -28,6 +28,18 @@ repos:
       # Hook id is singular in pre-commit-hooks v5 (tool name is plural).
       - id: mixed-line-ending
 
+  # Workflow lint via the system-installed actionlint binary (mise pins
+  # 1.7.12). Use actionlint-system, not the default actionlint hook
+  # (Go toolchain install) or actionlint-docker (needs a Docker daemon).
+  # args disable the shellcheck/pyflakes integrations, which are not
+  # installed on Windows/macOS dev machines but may be on PATH on CI
+  # runners -- see docs/PLAN-act-prek-TASK-003-actionlint-verify.md.
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint-system
+        args: ["-shellcheck=", "-pyflakes="]
+
   - repo: local
     hooks:
       # Auto-fix staged TypeScript; re-run the commit after fixes.

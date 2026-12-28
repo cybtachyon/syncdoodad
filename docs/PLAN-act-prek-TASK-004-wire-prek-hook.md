@@ -25,12 +25,12 @@ hooks), pinned to `rev: v1.7.12`:
 
 ## Definition of Done
 
-- [ ] The `actionlint-system` hook is present, pinned to `v1.7.12`,
+- [x] The `actionlint-system` hook is present, pinned to `v1.7.12`,
       with any TASK-003 args applied.
-- [ ] `prek run --all-files` exits 0 and the actionlint hook
+- [x] `prek run --all-files` exits 0 and the actionlint hook
       actually executes (visible in prek output, not filtered out).
-- [ ] `check-yaml` passes on the edited config.
-- [ ] The change is committed.
+- [x] `check-yaml` passes on the edited config.
+- [x] The change is committed.
 
 ## Dependencies
 
