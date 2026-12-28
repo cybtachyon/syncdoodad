@@ -1,5 +1,5 @@
 {
-  "name": "Sync Doodad",
+  "name": "SyncDoodad",
   "id": "com.cybtachyon.syncdoodad",
   "version": "0.1.0",
   "build": 1,
@@ -34,7 +34,7 @@
   "store": {
     "locales": {
       "en-US": {
-        "name": "Sync Doodad",
+        "name": "SyncDoodad",
         "subtitle": "Sync game saves via Syncthing",
         "description": "Sync Doodad keeps your World of Warcraft game saves in sync between your devices through Syncthing. It stages save data in an internal staging directory, so live game folders are never synced directly, and moves data in and out only while the game is stopped. World of Warcraft is the first supported game, with more games planned.",
         "keywords": "World of Warcraft,game saves,Syncthing,sync,add-ons,SavedVariables",
