@@ -15,7 +15,9 @@
  *   installer. If `nsh package` already produced `<Name>-setup.exe`
  *   (Inno Setup 6 found), it is used as-is. Otherwise `ISCC.exe` is
  *   located (`ISCC` env var → `PATH` via `where`/`which` →
- *   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`) and the generated
+ *   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` →
+ *   `${ProgramFiles(x86)}\Inno Setup 6\ISCC.exe` →
+ *   `${ProgramFiles}\Inno Setup 6\ISCC.exe`) and the generated
  *   `<Name>.iss` is compiled explicitly in the nsh-out directory; the
  *   result is renamed to the canonical name. Missing `ISCC.exe` fails
  *   with an actionable error.
@@ -32,8 +34,9 @@
  * The generated `.iss` is the single source of truth for installer
  * metadata (AppId, per-user `PrivilegesRequired=lowest`, version); this
  * script never hand-writes an `.iss` template. Its
- * `ArchitecturesAllowed` is validated against `--arch` (x64 requires
- * `x64compatible`, arm64 requires `arm64`) — a mismatch is a hard error.
+ * `ArchitecturesAllowed` and `ArchitecturesInstallIn64BitMode` are
+ * validated against `--arch` (x64 requires `x64compatible`, arm64
+ * requires `arm64`) — a missing entry or a mismatch is a hard error.
  * Artifacts are unsigned; `nsh` version pinning lives in the workflow.
  *
  * Prerequisites: Windows host, `nsh` CLI on PATH, git, and
@@ -166,25 +169,44 @@ export function validateZipEntries(entryNames: readonly string[], appName: strin
   }
 }
 
+/** Whitespace-separated tokens of a `[Setup]` `key=value` line, or undefined when absent. */
+function issSetupTokens(issText: string, key: string): string[] | undefined {
+  const match = new RegExp(`^${key}\\s*=\\s*(\\S.*)$`, "im").exec(issText);
+  return match === null ? undefined : (match[1] as string).trim().split(/\s+/);
+}
+
 /**
  * Validate the generated `.iss` against `--arch`: `x64` requires
- * `ArchitecturesAllowed` to include `x64compatible`, `arm64` requires
- * `arm64`. A missing entry or a mismatch is a hard error — never ship
- * a wrong-arch installer.
+ * `ArchitecturesAllowed` and `ArchitecturesInstallIn64BitMode` to
+ * include `x64compatible`, `arm64` requires `arm64` in both. A
+ * missing entry or a mismatch is a hard error — never ship a
+ * wrong-arch installer (in particular, an arm64 installer whose
+ * payload would not be installed in 64-bit mode).
  */
 export function validateIssArch(issText: string, arch: PackageWindowsArch): void {
-  const match = /^ArchitecturesAllowed\s*=\s*(\S.*)$/im.exec(issText);
-  if (match === null) {
+  const required = arch === "x64" ? "x64compatible" : "arm64";
+  const allowed = issSetupTokens(issText, "ArchitecturesAllowed");
+  if (allowed === undefined) {
     throw new Error(
       `.iss has no ArchitecturesAllowed entry; cannot verify the installer arch for --arch ${arch}`,
     );
   }
-  const tokens = (match[1] as string).trim().split(/\s+/);
-  const required = arch === "x64" ? "x64compatible" : "arm64";
-  if (!tokens.includes(required)) {
+  if (!allowed.includes(required)) {
     throw new Error(
-      `.iss ArchitecturesAllowed=${tokens.join(" ")} does not allow ${arch} ` +
+      `.iss ArchitecturesAllowed=${allowed.join(" ")} does not allow ${arch} ` +
         `(requires ${required}); refusing to ship a wrong-arch installer`,
+    );
+  }
+  const installIn64BitMode = issSetupTokens(issText, "ArchitecturesInstallIn64BitMode");
+  if (installIn64BitMode === undefined) {
+    throw new Error(
+      `.iss has no ArchitecturesInstallIn64BitMode entry; cannot verify the installer arch for --arch ${arch}`,
+    );
+  }
+  if (!installIn64BitMode.includes(required)) {
+    throw new Error(
+      `.iss ArchitecturesInstallIn64BitMode=${installIn64BitMode.join(" ")} does not include ${required} ` +
+        `(required for --arch ${arch}); refusing to ship a wrong-arch installer`,
     );
   }
 }
@@ -202,6 +224,10 @@ export interface IsccProbes {
   exists?: (path: string) => boolean;
   /** `%LOCALAPPDATA%` override (defaults to `env.LOCALAPPDATA`). */
   localAppData?: string;
+  /** `%ProgramFiles(x86)%` override (defaults to `env["ProgramFiles(x86)"]`). */
+  programFilesX86?: string;
+  /** `%ProgramFiles%` override (defaults to `env["ProgramFiles"]`). */
+  programFiles?: string;
 }
 
 function defaultWhich(name: string): string | undefined {
@@ -218,9 +244,11 @@ function defaultWhich(name: string): string | undefined {
  * Locate `ISCC.exe` (Inno Setup 6 compiler), in order:
  * 1. the `ISCC` environment variable,
  * 2. `PATH` via `where`/`which`,
- * 3. `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (last resort).
- * Explicit-path candidates (1 and 3) must pass the existence probe;
- * the `which` result is trusted. Returns undefined when not found.
+ * 3. `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`,
+ * 4. `${ProgramFiles(x86)}\Inno Setup 6\ISCC.exe`,
+ * 5. `${ProgramFiles}\Inno Setup 6\ISCC.exe` (last resort).
+ * Explicit-path candidates (1, 3, 4 and 5) must pass the existence
+ * probe; the `which` result is trusted. Returns undefined when not found.
  */
 export function findIscc(probes: IsccProbes = {}): string | undefined {
   const env = probes.env ?? process.env;
@@ -235,9 +263,22 @@ export function findIscc(probes: IsccProbes = {}): string | undefined {
   if (fromPath !== undefined && fromPath !== "") {
     return fromPath;
   }
+  // Per-user installs live under `%LOCALAPPDATA%\Programs\`; machine-scope
+  // installs live directly under the Program Files roots.
+  const candidates: string[] = [];
   const localAppData = probes.localAppData ?? env["LOCALAPPDATA"];
   if (localAppData !== undefined && localAppData !== "") {
-    const candidate = join(localAppData, "Programs", "Inno Setup 6", ISCC_EXE);
+    candidates.push(join(localAppData, "Programs", "Inno Setup 6", ISCC_EXE));
+  }
+  const programFilesX86 = probes.programFilesX86 ?? env["ProgramFiles(x86)"];
+  if (programFilesX86 !== undefined && programFilesX86 !== "") {
+    candidates.push(join(programFilesX86, "Inno Setup 6", ISCC_EXE));
+  }
+  const programFiles = probes.programFiles ?? env["ProgramFiles"];
+  if (programFiles !== undefined && programFiles !== "") {
+    candidates.push(join(programFiles, "Inno Setup 6", ISCC_EXE));
+  }
+  for (const candidate of candidates) {
     if (exists(candidate)) {
       return candidate;
     }
@@ -275,7 +316,8 @@ function resolveIsccPath(iscc: string | undefined, deps: PackageWindowsDeps): st
   const found = findIscc(isccProbesFromDeps(deps));
   if (found === undefined) {
     throw new Error(
-      `${ISCC_EXE} not found (checked $ISCC, PATH, and %LOCALAPPDATA%\\Programs\\Inno Setup 6); ` +
+      `${ISCC_EXE} not found (checked $ISCC, PATH, %LOCALAPPDATA%\\Programs\\Inno Setup 6, ` +
+        `%ProgramFiles(x86)%\\Inno Setup 6, and %ProgramFiles%\\Inno Setup 6); ` +
         `install Inno Setup 6 with: ${ISCC_INSTALL_HINT}`,
     );
   }

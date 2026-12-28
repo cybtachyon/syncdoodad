@@ -49,7 +49,10 @@ function goodZipEntries(appName: string = APP_NAME): Array<{ name: string; data:
 }
 
 function issText(archToken: string): string {
-  return `[Setup]\nAppName=${APP_NAME}\nPrivilegesRequired=lowest\nArchitecturesAllowed=${archToken}\n`;
+  return (
+    `[Setup]\nAppName=${APP_NAME}\nPrivilegesRequired=lowest\n` +
+    `ArchitecturesAllowed=${archToken}\nArchitecturesInstallIn64BitMode=${archToken}\n`
+  );
 }
 
 interface RecordedCall {
@@ -253,9 +256,97 @@ describe("findIscc", () => {
     assert.equal(found, expected);
   });
 
+  it("falls back to Program Files (x86) when %LOCALAPPDATA% misses", () => {
+    const programFilesX86 = "C:\\Program Files (x86)";
+    const expected = join(programFilesX86, "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: {
+        LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local",
+        "ProgramFiles(x86)": programFilesX86,
+        ProgramFiles: "C:\\Program Files",
+      },
+      which: () => undefined,
+      exists: (path) => path === expected,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("falls back to Program Files when %LOCALAPPDATA% and Program Files (x86) miss", () => {
+    const programFiles = "C:\\Program Files";
+    const expected = join(programFiles, "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: {
+        LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local",
+        "ProgramFiles(x86)": "C:\\Program Files (x86)",
+        ProgramFiles: programFiles,
+      },
+      which: () => undefined,
+      exists: (path) => path === expected,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("prefers %LOCALAPPDATA% over the Program Files locations", () => {
+    const localAppData = "C:\\Users\\Test\\AppData\\Local";
+    const expected = join(localAppData, "Programs", "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: {
+        LOCALAPPDATA: localAppData,
+        "ProgramFiles(x86)": "C:\\Program Files (x86)",
+        ProgramFiles: "C:\\Program Files",
+      },
+      which: () => undefined,
+      exists: () => true,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("prefers Program Files (x86) over Program Files", () => {
+    const programFilesX86 = "C:\\Program Files (x86)";
+    const expected = join(programFilesX86, "Inno Setup 6", "ISCC.exe");
+    const programFilesCandidate = join("C:\\Program Files", "Inno Setup 6", "ISCC.exe");
+    const found = findIscc({
+      env: {
+        LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local",
+        "ProgramFiles(x86)": programFilesX86,
+        ProgramFiles: "C:\\Program Files",
+      },
+      which: () => undefined,
+      exists: (path) => path === expected || path === programFilesCandidate,
+    });
+    assert.equal(found, expected);
+  });
+
+  it("honours explicit programFilesX86 / programFiles overrides", () => {
+    const expectedX86 = join("D:\\PF86", "Inno Setup 6", "ISCC.exe");
+    assert.equal(
+      findIscc({
+        env: {},
+        programFilesX86: "D:\\PF86",
+        which: () => undefined,
+        exists: (path) => path === expectedX86,
+      }),
+      expectedX86,
+    );
+    const expected = join("D:\\PF", "Inno Setup 6", "ISCC.exe");
+    assert.equal(
+      findIscc({
+        env: {},
+        programFiles: "D:\\PF",
+        which: () => undefined,
+        exists: (path) => path === expected,
+      }),
+      expected,
+    );
+  });
+
   it("returns undefined when ISCC is absent everywhere", () => {
     const found = findIscc({
-      env: { LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local" },
+      env: {
+        LOCALAPPDATA: "C:\\Users\\Test\\AppData\\Local",
+        "ProgramFiles(x86)": "C:\\Program Files (x86)",
+        ProgramFiles: "C:\\Program Files",
+      },
       which: () => undefined,
       exists: () => false,
     });
@@ -342,6 +433,32 @@ describe("parseReleaseVersion / zip + .iss validation", () => {
     assert.throws(() => validateIssArch(issText("x64compatible"), "arm64"), /does not allow arm64/);
     assert.throws(() => validateIssArch(issText("arm64"), "x64"), /does not allow x64/);
     assert.throws(() => validateIssArch("[Setup]\n", "x64"), /no ArchitecturesAllowed/);
+  });
+
+  it("validateIssArch requires ArchitecturesInstallIn64BitMode to match --arch", () => {
+    const onlyAllowed = (token: string): string =>
+      `[Setup]\nArchitecturesAllowed=${token}\n`;
+    assert.throws(
+      () => validateIssArch(onlyAllowed("arm64"), "arm64"),
+      /no ArchitecturesInstallIn64BitMode/,
+    );
+    assert.throws(
+      () => validateIssArch(onlyAllowed("x64compatible"), "x64"),
+      /no ArchitecturesInstallIn64BitMode/,
+    );
+    const mismatched = (allowed: string, installIn64: string): string =>
+      `[Setup]\nArchitecturesAllowed=${allowed}\nArchitecturesInstallIn64BitMode=${installIn64}\n`;
+    assert.throws(
+      () => validateIssArch(mismatched("arm64", "x64compatible"), "arm64"),
+      /ArchitecturesInstallIn64BitMode=.*does not include arm64/,
+    );
+    assert.throws(
+      () => validateIssArch(mismatched("x64compatible", "arm64"), "x64"),
+      /ArchitecturesInstallIn64BitMode=.*does not include x64compatible/,
+    );
+    // Both-lines .iss passes for each arch, including a multi-token list.
+    validateIssArch(mismatched("x64compatible arm64", "x64compatible arm64"), "x64");
+    validateIssArch(mismatched("x64compatible arm64", "x64compatible arm64"), "arm64");
   });
 });
 
@@ -466,6 +583,9 @@ describe("packageWindows (fake nsh / ISCC)", () => {
       (error: unknown) => {
         assert.ok(error instanceof Error);
         assert.match(error.message, /ISCC\.exe not found/);
+        assert.match(error.message, /%LOCALAPPDATA%\\Programs\\Inno Setup 6/);
+        assert.match(error.message, /%ProgramFiles\(x86\)%\\Inno Setup 6/);
+        assert.match(error.message, /%ProgramFiles%\\Inno Setup 6/);
         assert.match(error.message, /JRSoftware\.InnoSetup/);
         assert.match(error.message, /6\.7\.3/);
         return true;
