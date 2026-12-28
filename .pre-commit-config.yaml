@@ -28,20 +28,21 @@ repos:
       # Hook id is singular in pre-commit-hooks v5 (tool name is plural).
       - id: mixed-line-ending
 
-  # Workflow lint via the system-installed actionlint binary (mise pins
-  # 1.7.12). Use actionlint-system, not the default actionlint hook
-  # (Go toolchain install) or actionlint-docker (needs a Docker daemon).
-  # args disable the shellcheck/pyflakes integrations, which are not
-  # installed on Windows/macOS dev machines but may be on PATH on CI
-  # runners -- see docs/PLAN-act-prek-TASK-003-actionlint-verify.md.
-  - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.12
-    hooks:
-      - id: actionlint-system
-        args: ["-shellcheck=", "-pyflakes="]
-
   - repo: local
     hooks:
+      # Workflow lint via the system-installed arbitre binary (mise pins
+      # 3.2.0). Local hook, not a repo hook: upstream publishes no
+      # .pre-commit-hooks.yaml. Use the system binary, not a Go/Docker
+      # variant. Default profile: the workflows are fixed for it in
+      # TASK-010/011. No companion disables -- arbitre auto-detects
+      # shellcheck/pyflakes on PATH and only notes their absence.
+      - id: arbitre
+        name: arbitre (GitHub Actions lint, default profile)
+        entry: arbitre
+        language: system
+        args: ["--profile=default"]
+        types: [yaml]
+        files: '^(\.github/workflows/|\.github/dependabot\.ya?ml$|(.*/)?action\.ya?ml$)'
       # Auto-fix staged TypeScript; re-run the commit after fixes.
       - id: eslint-fix
         name: eslint --fix (staged *.ts/*.tsx)
