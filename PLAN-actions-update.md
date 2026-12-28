@@ -89,10 +89,12 @@ says otherwise).
 
 ### Phase 3 — Verification
 
+ - [ ] [TASK-006-document-pnpm-source](./docs/PLAN-actions-update-TASK-006-document-pnpm-source.md)
  - [ ] [TASK-005-validate-workflows](./docs/PLAN-actions-update-TASK-005-validate-workflows.md)
 
 ## Dependencies
 
 - TASK-002 and TASK-003 depend on TASK-001 (migration matrix first).
 - TASK-004 depends on TASK-002 and TASK-003.
-- TASK-005 depends on TASK-004.
+- TASK-006 depends on TASK-004 (found by its review).
+- TASK-005 depends on TASK-004 and TASK-006.
